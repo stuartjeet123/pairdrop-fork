@@ -24,6 +24,7 @@
         "choose-files": "Choose files",
         "pair-a-device": "Pair a device",
         "join-a-room": "Join a room",
+        "show-qr-code": "Show QR code",
         "x-instructions_desktop": "Click to send files or right click to send a message",
         "x-instructions_mobile": "Tap to send files or long tap to send a message",
         "x-instructions_data-drop-peer": "Release to send to peer",
@@ -57,6 +58,10 @@
     },
     "dialogs": {
         "pair-devices-title": "Pair Devices Permanently",
+        "instance-qr-title": "Open PairDrop on another device",
+        "instance-qr-instructions": "Scan this code to open this PairDrop instance on another device.",
+        "instance-qr-code_aria-label": "QR code for this PairDrop instance",
+        "copy-instance-url": "Copy link",
         "input-key-on-this-device": "Input this key on another device",
         "scan-qr-code": "or scan the QR-code.",
         "enter-key-from-another-device": "Enter key from another device here.",

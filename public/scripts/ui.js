@@ -903,6 +903,50 @@ class Dialog {
     }
 }
 
+class InstanceQRCodeDialog extends Dialog {
+    constructor() {
+        super('instance-qr-dialog');
+
+        this.$qrCode = this.$el.querySelector('.instance-qr-code');
+        this.$url = $('instance-qr-url');
+        this.$copyBtn = $('copy-instance-url');
+
+        $('empty-state-show-qr').addEventListener('click', _ => this.show());
+        this.$copyBtn.addEventListener('click', _ => this._copyInstanceUrl());
+        Events.on('keydown', e => {
+            if (this.isShown() && e.code === 'Escape') this.hide();
+        });
+    }
+
+    show() {
+        const instanceUrl = new URL('./', window.location.href).href;
+        const qr = new QRCode({
+            content: instanceUrl,
+            width: 256,
+            height: 256,
+            padding: 4,
+            background: '#ffffff',
+            color: '#121212',
+            ecl: 'Q'
+        });
+
+        this.$url.href = instanceUrl;
+        this.$url.textContent = instanceUrl;
+        this.$qrCode.innerHTML = qr.svg();
+        super.show();
+    }
+
+    async _copyInstanceUrl() {
+        try {
+            await navigator.clipboard.writeText(this.$url.href);
+            Events.fire('notify-user', Localization.getTranslation('notifications.copied-to-clipboard'));
+        }
+        catch {
+            Events.fire('notify-user', Localization.getTranslation('notifications.copied-to-clipboard-error'));
+        }
+    }
+}
+
 class LanguageSelectDialog extends Dialog {
 
     constructor() {
