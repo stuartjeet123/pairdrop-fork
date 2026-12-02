@@ -134,7 +134,7 @@ class HeaderUI {
 
         const rtlLocale = Localization.currentLocaleIsRtl();
         let icon;
-        const $headerIconsShown = document.querySelectorAll('body > header:first-of-type > *:not([hidden])');
+        const $headerIconsShown = document.querySelectorAll('body > header:first-of-type > *:not([hidden]):not(.app-brand)');
 
         for (let i= 1; i < $headerIconsShown.length; i++) {
             let isFurtherLeftThanLastIcon = $headerIconsShown[i].offsetLeft >= $headerIconsShown[i-1].offsetLeft;

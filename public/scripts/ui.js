@@ -15,6 +15,10 @@ class PeersUI {
         this.$shareModeDescriptorOther = $$('.shr-panel .descriptor-other');
         this.$shareModeCancelBtn = $$('.shr-panel .cancel-btn');
         this.$shareModeEditBtn = $$('.shr-panel .edit-btn');
+        this.$shareModeMultiSelectBtn = $$('.shr-panel .multi-select-btn');
+        this.$shareModeSendSelectedBtn = $$('.shr-panel .send-selected-btn');
+        this.$emptyStateChooseFilesBtn = $('empty-state-choose-files');
+        this.$emptyStateFileInput = $('empty-state-file-input');
 
         this.peers = {};
 
@@ -22,7 +26,9 @@ class PeersUI {
             active: false,
             descriptor: "",
             files: [],
-            text: ""
+            text: "",
+            selectingRecipients: false,
+            selectedPeerIds: new Set()
         }
 
         Events.on('peer-joined', e => this._onPeerJoined(e.detail));
@@ -47,6 +53,16 @@ class PeersUI {
 
 
         this.$shareModeCancelBtn.addEventListener('click', _ => this._deactivateShareMode());
+        this.$shareModeMultiSelectBtn.addEventListener('click', _ => this._toggleRecipientSelectionMode());
+        this.$shareModeSendSelectedBtn.addEventListener('click', _ => this._sendShareToSelected());
+        this.$emptyStateChooseFilesBtn.addEventListener('click', _ => this.$emptyStateFileInput.click());
+        this.$emptyStateFileInput.addEventListener('change', e => {
+            const files = [...e.target.files];
+            e.target.value = '';
+            if (files.length > 0) Events.fire('activate-share-mode', {files});
+        });
+        $('empty-state-pair-device').addEventListener('click', _ => $('pair-device').click());
+        $('empty-state-join-room').addEventListener('click', _ => $('join-public-room').click());
 
         Events.on('peer-display-name-changed', e => this._onPeerDisplayNameChanged(e));
 
@@ -118,6 +134,7 @@ class PeersUI {
         new PeerUI(peer, connectionHash, {
             active: this.shareMode.active,
             descriptor: this.shareMode.descriptor,
+            selectingRecipients: this.shareMode.selectingRecipients
         });
     }
 
@@ -150,6 +167,9 @@ class PeersUI {
     }
 
     _onPeerDisconnected(peerId) {
+        this.shareMode.selectedPeerIds.delete(peerId);
+        this._updateSendSelectedButton();
+
         // Remove peer from UI
         const $peer = $(peerId);
         if (!$peer) return;
@@ -245,7 +265,13 @@ class PeersUI {
     async _activateShareMode(files = [], text = "") {
         if (this.shareMode.active || (files.length === 0 && text.length === 0)) return;
 
-        this._activateCallback = e => this._sendShareData(e);
+        this._activateCallback = e => {
+            if (this.shareMode.selectingRecipients) {
+                this._toggleShareRecipient(e.detail.peerId);
+            } else {
+                this._sendShareData(e);
+            }
+        };
         this._editShareTextCallback = _ => {
             this._deactivateShareMode();
             Events.fire('share-text-dialog', text);
@@ -330,6 +356,11 @@ class PeersUI {
         this.shareMode.descriptor = descriptorComplete;
         this.shareMode.files = files;
         this.shareMode.text = text;
+        this.$xNoPeers.setAttribute('share-mode', true);
+        this.shareMode.selectingRecipients = false;
+        this.shareMode.selectedPeerIds.clear();
+        this.$shareModeMultiSelectBtn.setAttribute('aria-pressed', 'false');
+        this.$shareModeSendSelectedBtn.setAttribute('hidden', true);
 
         console.log('Share mode activated.');
 
@@ -337,6 +368,7 @@ class PeersUI {
             active: true,
             descriptor: descriptorComplete
         });
+        this._updateShareModeInstructions();
     }
 
     async _reloadShareMode() {
@@ -353,10 +385,21 @@ class PeersUI {
     async _deactivateShareMode() {
         if (!this.shareMode.active) return;
 
+        this.shareMode.selectingRecipients = false;
+        this.shareMode.selectedPeerIds.forEach(peerId => {
+            const $peer = $(peerId);
+            if ($peer) $peer.ui.setRecipientSelected(false);
+        });
+        this.shareMode.selectedPeerIds.clear();
+        this.$shareModeMultiSelectBtn.setAttribute('aria-pressed', 'false');
+        this.$shareModeSendSelectedBtn.setAttribute('hidden', true);
+        Events.fire('recipient-selection-mode-changed', {active: false});
+
         this.shareMode.active = false;
         this.shareMode.descriptor = "";
         this.shareMode.files = [];
         this.shareMode.text = "";
+        this.$xNoPeers.removeAttribute('share-mode');
 
         Events.off('share-mode-pointerdown', this._activateCallback);
 
@@ -402,6 +445,59 @@ class PeersUI {
             });
         }
     }
+
+    _toggleRecipientSelectionMode() {
+        this.shareMode.selectingRecipients = !this.shareMode.selectingRecipients;
+        this.shareMode.selectedPeerIds.forEach(peerId => {
+            const $peer = $(peerId);
+            if ($peer) $peer.ui.setRecipientSelected(false);
+        });
+        this.shareMode.selectedPeerIds.clear();
+
+        this.$shareModeMultiSelectBtn.setAttribute('aria-pressed', String(this.shareMode.selectingRecipients));
+        this.$shareModeSendSelectedBtn.toggleAttribute('hidden', !this.shareMode.selectingRecipients);
+        this._updateSendSelectedButton();
+        Events.fire('recipient-selection-mode-changed', {active: this.shareMode.selectingRecipients});
+        this._updateShareModeInstructions();
+    }
+
+    _toggleShareRecipient(peerId) {
+        const $peer = $(peerId);
+        if (!$peer) return;
+
+        if (this.shareMode.selectedPeerIds.has(peerId)) {
+            this.shareMode.selectedPeerIds.delete(peerId);
+            $peer.ui.setRecipientSelected(false);
+        } else {
+            this.shareMode.selectedPeerIds.add(peerId);
+            $peer.ui.setRecipientSelected(true);
+        }
+
+        this._updateSendSelectedButton();
+    }
+
+    _updateSendSelectedButton() {
+        this.$shareModeSendSelectedBtn.toggleAttribute('disabled', this.shareMode.selectedPeerIds.size === 0);
+    }
+
+    _updateShareModeInstructions() {
+        const mode = this.shareMode.selectingRecipients ? "select-recipients" : "share-mode";
+        const desktopKey = `instructions.x-instructions-${mode}_desktop`;
+        const mobileKey = `instructions.x-instructions-${mode}_mobile`;
+        this.$xInstructions.setAttribute('desktop', Localization.getTranslation(desktopKey, null, {descriptor: this.shareMode.descriptor}));
+        this.$xInstructions.setAttribute('mobile', Localization.getTranslation(mobileKey, null, {descriptor: this.shareMode.descriptor}));
+    }
+
+    async _sendShareToSelected() {
+        const peerIds = [...this.shareMode.selectedPeerIds].filter(peerId => $(peerId));
+        if (!peerIds.length) return;
+
+        for (const peerId of peerIds) {
+            this._sendShareData({detail: {peerId}});
+        }
+
+        await this._deactivateShareMode();
+    }
 }
 
 class PeerUI {
@@ -424,6 +520,8 @@ class PeerUI {
 
         // ShareMode
         Events.on('share-mode-changed', e => this._onShareModeChanged(e.detail.active, e.detail.descriptor));
+        Events.on('recipient-selection-mode-changed', e => this._setRecipientSelectionMode(e.detail.active));
+        if (shareMode.selectingRecipients) this._setRecipientSelectionMode(true);
 
         // Stop background animation
         Events.fire('background-animation', {animate: false});
@@ -441,6 +539,7 @@ class PeerUI {
                     <div class="icon-wrapper" shadow="1">
                         <svg class="icon"><use xlink:href="#"/></svg>
                     </div>
+                    <span class="recipient-selected-indicator" aria-hidden="true"></span>
                     <div class="highlight-wrapper center">
                         <div class="highlight highlight-room-ip" shadow="1"></div>
                         <div class="highlight highlight-room-secret" shadow="1"></div>
@@ -512,6 +611,15 @@ class PeerUI {
             this.$input.setAttribute('disabled', true);
         }
         this.$label.setAttribute('title', title);
+        if (this._shareMode.active) {
+            this.$el.setAttribute('role', 'button');
+            this.$el.tabIndex = 0;
+            this.$el.removeAttribute('aria-pressed');
+        } else {
+            this.$el.removeAttribute('role');
+            this.$el.removeAttribute('tabindex');
+            this.$el.removeAttribute('aria-pressed');
+        }
     }
 
     _createCallbacks() {
@@ -526,12 +634,14 @@ class PeerUI {
         this._callbackTouchStart = e => this._onTouchStart(e);
         this._callbackTouchEnd = e => this._onTouchEnd(e);
         this._callbackPointerDown = e => this._onPointerDown(e);
+        this._callbackKeyDown = e => this._onKeyDown(e);
     }
 
     _bindListeners() {
         if(!this._shareMode.active) {
             // Remove Events Share mode
             this.$el.removeEventListener('pointerdown', this._callbackPointerDown);
+            this.$el.removeEventListener('keydown', this._callbackKeyDown);
 
             // Add Events Normal Mode
             this.$el.querySelector('input').addEventListener('change', this._callbackInput);
@@ -559,6 +669,7 @@ class PeerUI {
 
             // Add Events Share mode
             this.$el.addEventListener('pointerdown', this._callbackPointerDown);
+            this.$el.addEventListener('keydown', this._callbackKeyDown);
         }
     }
 
@@ -569,6 +680,29 @@ class PeerUI {
         Events.fire('share-mode-pointerdown', {
             peerId: this._peer.id
         });
+    }
+
+    _onKeyDown(e) {
+        if (e.repeat || (e.key !== "Enter" && e.key !== " ")) return;
+        this._onPointerDown(e);
+    }
+
+    _setRecipientSelectionMode(active) {
+        if (!this._shareMode.active) return;
+        this.$label.setAttribute('title', active
+            ? Localization.getTranslation("peer-ui.click-to-select-recipient")
+            : Localization.getTranslation("peer-ui.click-to-send-share-mode", null, {descriptor: this._shareMode.descriptor}));
+        if (active) {
+            this.$el.setAttribute('aria-pressed', 'false');
+        } else {
+            this.$el.removeAttribute('aria-pressed');
+        }
+        this.$el.removeAttribute('selected');
+    }
+
+    setRecipientSelected(selected) {
+        this.$el.toggleAttribute('selected', selected);
+        this.$el.setAttribute('aria-pressed', String(selected));
     }
 
     _displayName() {

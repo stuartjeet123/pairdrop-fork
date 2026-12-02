@@ -1,4 +1,4 @@
-const cacheVersion = 'v1.11.3';
+const cacheVersion = 'v1.11.7';
 const cacheTitle = `pairdrop-cache-${cacheVersion}`;
 const relativePathsToCache = [
     './',
@@ -178,7 +178,7 @@ self.addEventListener('fetch', function(event) {
         // Requests related to Web Share Target.
         event.respondWith((async () => {
             const share_url = await evaluateRequestData(event.request);
-            return Response.redirect(encodeURI(share_url), 302);
+            return Response.redirect(share_url, 302);
         })());
     }
     else {
@@ -225,50 +225,52 @@ self.addEventListener('activate', evt => {
     )
 });
 
-const evaluateRequestData = function (request) {
-    return new Promise(async (resolve) => {
-        const formData = await request.formData();
-        const title = formData.get("title");
-        const text = formData.get("text");
-        const url = formData.get("url");
-        const files = formData.getAll("allfiles");
+const evaluateRequestData = async request => {
+    const formData = await request.formData();
+    const title = formData.get("title");
+    const text = formData.get("text");
+    const sharedUrl = formData.get("url");
+    const files = formData.getAll("allfiles").filter(file =>
+        file && typeof file.arrayBuffer === "function" && file.name
+    );
+    const redirectUrl = new URL(request.url);
 
-        const pairDropUrl = request.url;
+    if (files.length > 0) {
+        const fileObjects = await Promise.all(files.map(async file => ({
+            name: file.name,
+            buffer: await file.arrayBuffer()
+        })));
+        const db = await new Promise((resolve, reject) => {
+            const openRequest = indexedDB.open('pairdrop_store');
+            openRequest.onsuccess = () => resolve(openRequest.result);
+            openRequest.onerror = () => reject(openRequest.error);
+        });
 
-        if (files && files.length > 0) {
-            let fileObjects = [];
-            for (let i=0; i<files.length; i++) {
-                fileObjects.push({
-                    name: files[i].name,
-                    buffer: await files[i].arrayBuffer()
-                });
-            }
-
-            const DBOpenRequest = indexedDB.open('pairdrop_store');
-            DBOpenRequest.onsuccess = e => {
-                const db = e.target.result;
-                for (let i = 0; i < fileObjects.length; i++) {
-                    const transaction = db.transaction('share_target_files', 'readwrite');
-                    const objectStore = transaction.objectStore('share_target_files');
-
-                    const objectStoreRequest = objectStore.add(fileObjects[i]);
-                    objectStoreRequest.onsuccess = _ => {
-                        if (i === fileObjects.length - 1) resolve(pairDropUrl + '?share_target=files');
-                    }
+        try {
+            await new Promise((resolve, reject) => {
+                let transaction;
+                try {
+                    transaction = db.transaction('share_target_files', 'readwrite');
+                    const store = transaction.objectStore('share_target_files');
+                    fileObjects.forEach(fileObject => store.add(fileObject));
+                } catch (error) {
+                    reject(error);
+                    return;
                 }
-            }
-            DBOpenRequest.onerror = _ => {
-                resolve(pairDropUrl);
-            }
+                transaction.oncomplete = resolve;
+                transaction.onerror = () => reject(transaction.error);
+                transaction.onabort = () => reject(transaction.error || new Error("Saving shared files was aborted."));
+            });
+        } finally {
+            db.close();
         }
-        else {
-            let urlArgument = '?share_target=text';
+        redirectUrl.searchParams.set('share_target', 'files');
+    } else {
+        redirectUrl.searchParams.set('share_target', 'text');
+        if (title) redirectUrl.searchParams.set('title', title);
+        if (text) redirectUrl.searchParams.set('text', text);
+        if (sharedUrl) redirectUrl.searchParams.set('url', sharedUrl);
+    }
 
-            if (title) urlArgument += `&title=${title}`;
-            if (text) urlArgument += `&text=${text}`;
-            if (url) urlArgument += `&url=${url}`;
-
-            resolve(pairDropUrl + urlArgument);
-        }
-    });
+    return redirectUrl.href;
 }

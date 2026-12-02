@@ -34,7 +34,7 @@ The easiest way to get PairDrop up and running is by using Docker.
 ### Docker Image from Docker Hub
 
 ```bash
-docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:3000:3000 lscr.io/linuxserver/pairdrop
+docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:8122:3000 lscr.io/linuxserver/pairdrop
 ```
 > This image is hosted by [linuxserver.io](https://linuxserver.io). For more information visit https://hub.docker.com/r/linuxserver/pairdrop
 
@@ -44,7 +44,7 @@ docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:3000:3000 ls
 ### Docker Image from GitHub Container Registry (ghcr.io)
 
 ```bash
-docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:3000:3000 ghcr.io/schlagmichdoch/pairdrop
+docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:8122:3000 ghcr.io/schlagmichdoch/pairdrop
 ```
 
 
@@ -65,7 +65,7 @@ docker build --pull . -f Dockerfile -t pairdrop
 #### Run the image
 
 ```bash
-docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:3000:3000 -it pairdrop
+docker run -d --restart=unless-stopped --name=pairdrop -p 127.0.0.1:8122:3000 pairdrop
 ```
 
 > You must use a server proxy to set the `X-Forwarded-For` header 
@@ -84,70 +84,44 @@ Set options by using the following flags in the `docker run` command:
 #### Port
 
 ```bash
--p 127.0.0.1:8080:3000
+-p 127.0.0.1:8122:3000
 ```
 
-> Specify the port used by the docker image
+> The PairDrop server listens on port 3000 inside the container; this publishes it on port 8122 on the host.
 >
-> - 3000 -> `-p 127.0.0.1:3000:3000`
-> - 8080 -> `-p 127.0.0.1:8080:3000`
+> For direct access from other devices on your network, omit `127.0.0.1:` (for example, `-p 8122:3000`). Change the first port to use a different host port.
 
 #### Set Environment Variables via Docker
 
 Environment Variables are set directly in the `docker run` command: \
-e.g. `docker run -p 127.0.0.1:3000:3000 -it pairdrop -e DEBUG_MODE="true"`
+e.g. `docker run -p 127.0.0.1:8122:3000 -e DEBUG_MODE=true -it pairdrop`
 
 Overview of available Environment Variables are found [here](#environment-variables).
 
 Example:
 ```bash
-docker run -d \
-    --name=pairdrop \
-    --restart=unless-stopped \
-    -p 127.0.0.1:3000:3000 \
-    -e PUID=1000 \
-    -e PGID=1000 \
-    -e WS_SERVER=false \
-    -e WS_FALLBACK=false \
-    -e RTC_CONFIG=false \
-    -e RATE_LIMIT=false \
+docker run -d --name=pairdrop --restart=unless-stopped \
+    -p 127.0.0.1:8122:3000 \
     -e DEBUG_MODE=false \
-    -e TZ=Etc/UTC \
-    lscr.io/linuxserver/pairdrop 
+    -e WS_FALLBACK=false \
+    pairdrop
 ```
 
 <br>
 
 ## Deployment with Docker Compose
 
-Here's an example docker compose file:
+The included `docker-compose.yml` builds PairDrop from this repository and publishes it on port 8122:
 
-```yaml
-version: "3"
-services:
-    pairdrop:
-        image: "lscr.io/linuxserver/pairdrop:latest"
-        container_name: pairdrop
-        restart: unless-stopped
-        environment:
-            - PUID=1000 # UID to run the application as
-            - PGID=1000 # GID to run the application as
-            - WS_FALLBACK=false # Set to true to enable websocket fallback if the peer to peer WebRTC connection is not available to the client.
-            - RATE_LIMIT=false # Set to true to limit clients to 1000 requests per 5 min.
-            - RTC_CONFIG=false # Set to the path of a file that specifies the STUN/TURN servers.
-            - DEBUG_MODE=false # Set to true to debug container and peer connections.
-            - TZ=Etc/UTC # Time Zone
-        ports:
-            - "127.0.0.1:3000:3000" # Web UI
+```bash
+docker compose up -d --build
 ```
 
-Run the compose file with `docker compose up -d`.
+Open [http://localhost:8122](http://localhost:8122). To stop PairDrop, run `docker compose down`.
 
-> You must use a server proxy to set the `X-Forwarded-For` header
-> to prevent all clients from discovering each other (See [#HTTP-Server](#http-server)).
+> This publishes port 8122 on all host interfaces for access from other devices on your network. If you run PairDrop behind a reverse proxy, bind it to localhost instead by changing the port mapping to `127.0.0.1:8122:3000`.
 >
-> To prevent bypassing the proxy by reaching the Docker container 
-> directly, `127.0.0.1` is specified in the `ports` argument.
+> When exposing PairDrop through a reverse proxy, configure it to set the `X-Forwarded-For` header and restrict direct access to the container (See [#HTTP-Server](#http-server)).
 
 <br>
 

@@ -1,18 +1,25 @@
 # How-To
 
+## Send to multiple devices
+
+Drop or paste files/text, or share them into PairDrop. Choose **Select multiple**, tap or click each recipient, then choose **Send selected**. Each recipient gets the usual individual transfer request.
+
+<br>
+
 ## Send directly from share menu on iOS
-I created an iOS shortcut to send images, files, folder, URLs \
-or text directly from the share-menu 
+Use the iOS Shortcut to send images, files, folders, URLs, or text directly from the share menu:
 https://routinehub.co/shortcut/13990/
 
 [//]: # (Todo: Add screenshots)
 
+iOS does not currently let a website register itself as a native share-sheet target. The Shortcut is therefore required; after installing it, select PairDrop from the iOS share menu.
+
 <br>
 
-## Send directly from share menu on Android
-The [Web Share Target API](https://developer.mozilla.org/en-US/docs/Web/Manifest/share_target) is implemented.
+## Send directly from share menu on Android and supported browsers
+PairDrop implements the [Web Share Target API](https://developer.mozilla.org/en-US/docs/Web/Manifest/share_target) for installed PWAs on browsers that support it. It accepts files, links, and text.
 
-When the PWA is installed, it will register itself to the share-menu of the device automatically.
+When the PWA is installed, it registers itself in the device share menu automatically. Browser and OS support varies; use the iOS Shortcut above on iOS.
 
 <br>
 
@@ -111,6 +118,34 @@ It is possible to send multiple files with PairDrop via the context menu by addi
 
 ##### Requirements
 As Windows cannot execute bash scripts natively, you need to install [Git Bash](https://gitforwindows.org/).
+
+<br>
+
+## Send selected files from Finder on macOS
+
+Install and configure the PairDrop CLI as described in [Send directly via command-line interface](#send-directly-via-command-line-interface), then create an Automator Quick Action:
+
+1. Open Automator and create a **Quick Action**.
+2. Set **Workflow receives current** to `files or folders` in `Finder`.
+3. Add **Run Shell Script**, choose `/bin/bash`, and set **Pass input** to `as arguments`.
+4. Run the included `pairdrop-cli/send-with-pairdrop-macos.sh` with the selected paths as arguments. For example, if PairDrop is installed at `~/pairdrop-cli`, use:
+   ```shell
+   bash "$HOME/pairdrop-cli/send-with-pairdrop-macos.sh" "$@"
+   ```
+5. Save the Quick Action as **Send with PairDrop**. It will appear in Finder's Quick Actions and Services menus.
+
+<br>
+
+## Send selected files from KDE Dolphin
+
+Install and configure the PairDrop CLI as described in [Send directly via command-line interface](#send-directly-via-command-line-interface), so `pairdrop` is available on your `PATH`. Then install the included KDE service menu:
+
+```shell
+mkdir -p ~/.local/share/kio/servicemenus
+cp /path/to/pairdrop-cli/PairDrop.desktop ~/.local/share/kio/servicemenus/
+```
+
+Restart Dolphin. Select one or more files or folders, then choose **Actions** > **Send with PairDrop**.
 
 <br>
 

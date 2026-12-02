@@ -13,7 +13,7 @@ services:
       - DEBUG_MODE=false # Set to true to debug container and peer connections.
       - TZ=Etc/UTC # Time Zone
     ports:
-      - "127.0.0.1:3000:3000" # Web UI. Change the port number before the last colon e.g. `127.0.0.1:9000:3000`
+      - "127.0.0.1:8122:3000" # Web UI
   nginx:
     build:
       context: dev/

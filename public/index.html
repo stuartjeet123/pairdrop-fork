@@ -102,14 +102,53 @@
                 <use xlink:href="#caret"></use>
             </svg>
         </div>
+        <a class="app-brand" href="./" aria-label="PairDrop">
+            <svg class="icon" aria-hidden="true">
+                <use xlink:href="#wifi-tethering"></use>
+            </svg>
+            <span>PairDrop</span>
+        </a>
     </header>
     <!-- Center -->
     <div id="center" class="opacity-0">
         <!-- Peers -->
         <x-peers class="center grow-5"></x-peers>
-        <x-no-peers class="center grow fade-in no-animation-on-load" data-i18n-key="instructions.no-peers" data-i18n-attrs="data-drop-bg">
-            <h2 data-i18n-key="instructions.no-peers-title" data-i18n-attrs="text"></h2>
-            <div data-i18n-key="instructions.no-peers-subtitle" data-i18n-attrs="text"></div>
+        <x-no-peers class="center grow" data-i18n-key="instructions.no-peers" data-i18n-attrs="data-drop-bg">
+            <section class="empty-state-copy">
+                <h2 data-i18n-key="instructions.no-peers-title" data-i18n-attrs="text"></h2>
+                <p class="empty-state-subtitle" data-i18n-key="instructions.no-peers-subtitle" data-i18n-attrs="text"></p>
+                <div class="empty-state-actions">
+                    <button id="empty-state-choose-files" class="btn btn-primary btn-rounded" type="button">
+                        <svg class="icon" aria-hidden="true"><use xlink:href="#file"></use></svg>
+                        <span data-i18n-key="instructions.choose-files" data-i18n-attrs="text"></span>
+                    </button>
+                    <button id="empty-state-pair-device" class="btn btn-secondary btn-rounded" type="button">
+                        <svg class="icon" aria-hidden="true"><use xlink:href="#pair-device-icon"></use></svg>
+                        <span data-i18n-key="instructions.pair-a-device" data-i18n-attrs="text"></span>
+                    </button>
+                    <button id="empty-state-join-room" class="btn btn-secondary btn-rounded" type="button">
+                        <svg class="icon" aria-hidden="true"><use xlink:href="#public-room-icon"></use></svg>
+                        <span data-i18n-key="instructions.join-a-room" data-i18n-attrs="text"></span>
+                    </button>
+                </div>
+            </section>
+            <figure class="empty-state-visual" aria-hidden="true">
+                <span class="visual-orbit visual-orbit-one"></span>
+                <span class="visual-orbit visual-orbit-two"></span>
+                <span class="visual-glow"></span>
+                <span class="visual-file visual-file-back">
+                    <svg class="icon"><use xlink:href="#file"></use></svg>
+                </span>
+                <span class="visual-hub">
+                    <svg class="icon"><use xlink:href="#wifi-tethering"></use></svg>
+                </span>
+                <span class="visual-file visual-file-front">
+                    <svg class="icon"><use xlink:href="#file"></use></svg>
+                </span>
+                <span class="visual-spark visual-spark-one"></span>
+                <span class="visual-spark visual-spark-two"></span>
+            </figure>
+            <input id="empty-state-file-input" type="file" multiple hidden>
         </x-no-peers>
         <x-instructions class="grow fade-in" data-i18n-key="instructions.x-instructions" data-i18n-attrs="desktop mobile data-drop-peer data-drop-bg"></x-instructions>
         <div class="shr-panel panel column" hidden>
@@ -136,6 +175,8 @@
                 </div>
             </div>
             <div class="center btn-row wrap">
+                <button type="button" class="multi-select-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.select-multiple-recipients" data-i18n-attrs="text" aria-pressed="false"></button>
+                <button type="button" class="send-selected-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.send-to-selected" data-i18n-attrs="text" hidden></button>
                 <div class="cancel-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.cancel-share-mode" data-i18n-attrs="text"></div>
                 <div class="edit-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.edit-share-mode" data-i18n-attrs="text" hidden></div>
             </div>
