@@ -50,6 +50,16 @@ Learn more by reading https://www.wowza.com/blog/webrtc-encryption-and-security 
 which gives a good insight into STUN, TURN and WebRTC.
 
 
+## Room-Based Discovery
+
+By default, each connected PairDrop client creates or rejoins a temporary public room.
+Share its room code or QR invite so other devices can join, even when they are on different networks.
+Devices in the same room can discover and share with one another.
+Temporary rooms are held in memory and disappear when the last device leaves.
+
+The current client does not use IP-based rooms for automatic discovery.
+Paired devices remain discoverable across visits by joining their saved shared-secret rooms.
+
 ## Device Pairing
 
 The pairing functionality uses the [IndexedDB API](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API).
@@ -66,17 +76,9 @@ and available offline if implemented to a PWA.
 
 All secrets a client has saved to its database \
 are sent to the PairDrop server. \
-Peers with a common secret are discoverable \
-to each other analog to peers with the same \
-IP address are discoverable by each other.
-
-What I really like about this approach (and the reason I implemented it) \
-is that devices on the same network are always \
-visible regardless whether any devices are paired or not. \
-The main user flow is never obstructed. \
-Paired devices are simply shown additionally. \
-This makes it in my idea better than the idea of \
-using a room system as [discussed here](https://github.com/RobinLinus/snapdrop/pull/214).
+Peers with a common secret remain discoverable \
+in their paired-device room, independently of \
+the temporary public room they are currently using.
 
 
 [< Back](/README.md)

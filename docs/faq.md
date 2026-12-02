@@ -143,8 +143,8 @@ The server is not involved in the file transfer.
 If the devices are on the same network,
 none of your files are ever sent to any server.
 
-If your devices are paired and behind a NAT,
-the PairDrop TURN Server is used to route your files and messages.
+If a direct connection cannot be established (often because of NAT),
+the PairDrop TURN Server may relay your files and messages.
 See the [Technical Documentation](technical-documentation.md#encryption-webrtc-stun-and-turn)
 to learn more about STUN, TURN and WebRTC.
 
@@ -171,8 +171,8 @@ WebRTC encrypts the files in transit.
 If the devices are on the same network,
 none of your files are ever sent to any server.
 
-If your devices are paired and behind a NAT,
-the PairDrop TURN Server is used to route your files and messages.
+If a direct connection cannot be established (often because of NAT),
+the PairDrop TURN Server may relay your files and messages.
 See the [Technical Documentation](technical-documentation.md#encryption-webrtc-stun-and-turn)
 to learn more about STUN, TURN and WebRTC.
 

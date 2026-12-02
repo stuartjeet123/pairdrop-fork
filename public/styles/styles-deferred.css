@@ -355,7 +355,7 @@ x-dialog x-background {
     z-index: 30;
     transition: opacity 300ms;
     will-change: opacity;
-    padding: 10px 5px 20px;
+    padding: clamp(12px, 4vw, 24px);
     overflow: scroll
 }
 
@@ -418,11 +418,12 @@ x-dialog:not([show]) x-paper {
     width: 100%;
     display: flex;
     justify-content: center;
+    gap: 8px;
 }
 
 .input-key-container > input {
-    width: 45px;
-    height: 45px;
+    width: min(45px, calc((100vw - 80px) / 6));
+    height: min(45px, calc((100vw - 80px) / 6));
     font-size: 30px;
     padding: 0;
     text-align: center;
@@ -438,11 +439,11 @@ x-dialog:not([show]) x-paper {
 }
 
 .input-key-container > input {
-    margin: 0 3px;
+    margin: 0;
 }
 
 .input-key-container.six-chars > input:nth-of-type(4) {
-    margin-left: 5%;
+    margin-left: clamp(4px, 2.5vw, 12px);
 }
 
 .key {
@@ -568,10 +569,18 @@ x-dialog hr {
 
 /* button row*/
 .btn-row .btn {
-    margin: 3px;
+    margin: 0;
     flex-grow: 1;
     height: 50px;
     width: 120px; /* fixed width needed to ensure same width for all buttons */
+}
+
+.btn-row {
+    gap: 8px;
+}
+
+.btn-row .grow-2 {
+    gap: 8px;
 }
 
 x-paper > .btn-row {

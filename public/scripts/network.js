@@ -9,7 +9,6 @@ class ServerConnection {
         }
 
         Events.on('room-secrets', e => this.send({ type: 'room-secrets', roomSecrets: e.detail }));
-        Events.on('join-ip-room', _ => this.send({ type: 'join-ip-room'}));
         Events.on('room-secrets-deleted', e => this.send({ type: 'room-secrets-deleted', roomSecrets: e.detail}));
         Events.on('regenerate-room-secret', e => this.send({ type: 'regenerate-room-secret', roomSecret: e.detail}));
         Events.on('pair-device-initiate', _ => this._onPairDeviceInitiate());
@@ -232,8 +231,6 @@ class ServerConnection {
                 if (!peerId) return;
                 console.log("successfully added peerId to localStorage");
 
-                // Only now join rooms
-                Events.fire('join-ip-room');
                 PersistentStorage.getAllRoomSecrets()
                     .then(roomSecrets => {
                         Events.fire('room-secrets', roomSecrets);

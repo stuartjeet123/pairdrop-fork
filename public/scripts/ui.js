@@ -63,6 +63,7 @@ class PeersUI {
         });
         $('empty-state-pair-device').addEventListener('click', _ => $('pair-device').click());
         $('empty-state-join-room').addEventListener('click', _ => $('join-public-room').click());
+        $('empty-state-show-qr').addEventListener('click', _ => $('join-public-room').click());
 
         Events.on('peer-display-name-changed', e => this._onPeerDisplayNameChanged(e));
 
@@ -899,50 +900,6 @@ class Dialog {
         }
         else {
             element.classList.remove('overflowing');
-        }
-    }
-}
-
-class InstanceQRCodeDialog extends Dialog {
-    constructor() {
-        super('instance-qr-dialog');
-
-        this.$qrCode = this.$el.querySelector('.instance-qr-code');
-        this.$url = $('instance-qr-url');
-        this.$copyBtn = $('copy-instance-url');
-
-        $('empty-state-show-qr').addEventListener('click', _ => this.show());
-        this.$copyBtn.addEventListener('click', _ => this._copyInstanceUrl());
-        Events.on('keydown', e => {
-            if (this.isShown() && e.code === 'Escape') this.hide();
-        });
-    }
-
-    show() {
-        const instanceUrl = new URL('./', window.location.href).href;
-        const qr = new QRCode({
-            content: instanceUrl,
-            width: 256,
-            height: 256,
-            padding: 4,
-            background: '#ffffff',
-            color: '#121212',
-            ecl: 'Q'
-        });
-
-        this.$url.href = instanceUrl;
-        this.$url.textContent = instanceUrl;
-        this.$qrCode.innerHTML = qr.svg();
-        super.show();
-    }
-
-    async _copyInstanceUrl() {
-        try {
-            await navigator.clipboard.writeText(this.$url.href);
-            Events.fire('notify-user', Localization.getTranslation('notifications.copied-to-clipboard'));
-        }
-        catch {
-            Events.fire('notify-user', Localization.getTranslation('notifications.copied-to-clipboard-error'));
         }
     }
 }
@@ -1966,8 +1923,8 @@ class PublicRoomDialog extends Dialog {
     }
 
     _getShareRoomUrl() {
-        let url = new URL(location.href);
-        url.searchParams.append('room_id', this.roomId)
+        let url = new URL('./', location.href);
+        url.searchParams.set('room_id', this.roomId);
         return url.href;
     }
 
@@ -1982,9 +1939,14 @@ class PublicRoomDialog extends Dialog {
     }
 
     _onWsConnected() {
-        let roomId = sessionStorage.getItem('public_room_id');
+        const urlParams = new URLSearchParams(location.search);
+        if (urlParams.has('room_id') || urlParams.has('pair_key')) return;
 
-        if (!roomId) return;
+        const roomId = sessionStorage.getItem('public_room_id');
+        if (!roomId) {
+            this._createPublicRoom();
+            return;
+        }
 
         this.roomId = roomId;
         this._setKeyAndQrCode();
@@ -2017,6 +1979,11 @@ class PublicRoomDialog extends Dialog {
     }
 
     _onPeers(message) {
+        if (this.roomIdJoin && message.roomId === this.roomIdJoin) {
+            this._evaluateJoinedRoom(message.roomId);
+            return;
+        }
+
         message.peers.forEach(messagePeer => {
             this._evaluateJoinedPeer(messagePeer.id, message.roomId);
         });
@@ -2027,10 +1994,16 @@ class PublicRoomDialog extends Dialog {
     }
 
     _evaluateJoinedPeer(peerId, roomId) {
+        if (!peerId) return;
+
+        this._evaluateJoinedRoom(roomId);
+    }
+
+    _evaluateJoinedRoom(roomId) {
         const isInitiatedRoomId = roomId === this.roomId;
         const isJoinedRoomId = roomId === this.roomIdJoin;
 
-        if (!peerId || !roomId || !(isInitiatedRoomId || isJoinedRoomId)) return;
+        if (!roomId || !(isInitiatedRoomId || isJoinedRoomId)) return;
 
         this.hide();
 

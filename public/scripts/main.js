@@ -168,7 +168,6 @@ class PairDrop {
         this.aboutUI = new AboutUI();
         this.peersUI = new PeersUI();
         this.languageSelectDialog = new LanguageSelectDialog();
-        this.instanceQRCodeDialog = new InstanceQRCodeDialog();
         this.receiveFileDialog = new ReceiveFileDialog();
         this.receiveRequestDialog = new ReceiveRequestDialog();
         this.sendTextDialog = new SendTextDialog();
