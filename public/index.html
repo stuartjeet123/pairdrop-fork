@@ -7,7 +7,7 @@
     <!-- Web App Config -->
     <title>PairDrop | Transfer Files Cross-Platform. No Setup, No Signup.</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#3367d6">
+    <meta name="theme-color" content="#f6f8fc">
     <meta name="color-scheme" content="dark light">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -38,6 +38,7 @@
     <link rel="preload" href="lang/en.json" as="fetch">
     <link rel="preload" href="fonts/OpenSans/static/OpenSans-Medium.ttf" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" type="text/css" href="styles/styles-main.css">
+    <link rel="stylesheet" type="text/css" href="styles/styles-redesign.css">
     <link rel="manifest" href="manifest.json">
 </head>
 
@@ -118,19 +119,11 @@
                 <h2 data-i18n-key="instructions.no-peers-title" data-i18n-attrs="text"></h2>
                 <p class="empty-state-subtitle" data-i18n-key="instructions.no-peers-subtitle" data-i18n-attrs="text"></p>
                 <div class="empty-state-actions">
-                    <button id="empty-state-choose-files" class="btn btn-primary btn-rounded" type="button">
+                    <button id="empty-state-send" class="btn btn-primary btn-rounded" type="button">
                         <svg class="icon" aria-hidden="true"><use xlink:href="#file"></use></svg>
                         <span data-i18n-key="instructions.choose-files" data-i18n-attrs="text"></span>
                     </button>
-                    <button id="empty-state-pair-device" class="btn btn-secondary btn-rounded" type="button">
-                        <svg class="icon" aria-hidden="true"><use xlink:href="#pair-device-icon"></use></svg>
-                        <span data-i18n-key="instructions.pair-a-device" data-i18n-attrs="text"></span>
-                    </button>
-                    <button id="empty-state-join-room" class="btn btn-secondary btn-rounded" type="button">
-                        <svg class="icon" aria-hidden="true"><use xlink:href="#public-room-icon"></use></svg>
-                        <span data-i18n-key="instructions.join-a-room" data-i18n-attrs="text"></span>
-                    </button>
-                    <button id="empty-state-show-qr" class="btn btn-secondary btn-rounded" type="button">
+                    <button id="empty-state-receive" class="btn btn-secondary btn-rounded" type="button">
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                             <path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h3v3h-3v-3zm4 0h4v4h-2v-2h-2v-2zm-4 4h3v2h2v2h-5v-4zm7 1h2v4h-4v-2h2v-2z"/>
                         </svg>
@@ -181,6 +174,7 @@
                 </div>
             </div>
             <div class="center btn-row wrap">
+                <button type="button" class="connect-receiver-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="instructions.join-a-room" data-i18n-attrs="text" hidden></button>
                 <button type="button" class="multi-select-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.select-multiple-recipients" data-i18n-attrs="text" aria-pressed="false"></button>
                 <button type="button" class="send-selected-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.send-to-selected" data-i18n-attrs="text" hidden></button>
                 <div class="cancel-btn btn btn-small btn-rounded btn-dark text-white" data-i18n-key="header.cancel-share-mode" data-i18n-attrs="text"></div>
@@ -551,23 +545,22 @@
                     <div class="row center p-2">
                         <h2 class="dialog-title" data-i18n-key="dialogs.temporary-public-room-title" data-i18n-attrs="text"></h2>
                     </div>
-                    <div class="row center p-2">
+                    <div class="row center p-2 room-invite">
                         <div class="column">
                             <div class="center key-qr-code pointer" data-i18n-key="dialogs.public-room-qr-code" data-i18n-attrs="title"></div>
                             <h1 class="center key" dir="ltr"></h1>
                             <p class="center text-center key-instructions">
                                 <span class="font-subheading" data-i18n-key="dialogs.input-room-id-on-another-device" data-i18n-attrs="text"></span>
-                                <span class="font-subheading" data-i18n-key="dialogs.scan-qr-code" data-i18n-attrs="text"></span>
                             </p>
                         </div>
                     </div>
-                    <div class="hr-note">
+                    <div class="hr-note room-flow-divider">
                         <hr>
                         <div>
                             <span data-i18n-key="dialogs.hr-or" data-i18n-attrs="text"></span>
                         </div>
                     </div>
-                    <div class="row center p-2">
+                    <div class="row center p-2 room-join">
                         <div class="column fw">
                             <div class="input-key-container" dir="ltr">
                                 <input type="text" class="textarea center" aria-label="room-id-char-1" maxlength="1" autocorrect="off" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus contenteditable placeholder disabled>

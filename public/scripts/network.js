@@ -864,20 +864,18 @@ class RTCPeer extends Peer {
 
     _onChannelClosed() {
         console.log('RTC: channel closed', this._peerId);
-        Events.fire('peer-disconnected', this._peerId);
-        if (!this._isCaller) return;
-        this._connect(); // reopen the channel
+        Events.fire('rtc-connection-failed', this._peerId);
     }
 
     _onConnectionStateChange() {
         console.log('RTC: state changed:', this._conn.connectionState);
         switch (this._conn.connectionState) {
             case 'disconnected':
-                Events.fire('peer-disconnected', this._peerId);
+                Events.fire('rtc-connection-failed', this._peerId);
                 this._onError('rtc connection disconnected');
                 break;
             case 'failed':
-                Events.fire('peer-disconnected', this._peerId);
+                Events.fire('rtc-connection-failed', this._peerId);
                 this._onError('rtc connection failed');
                 break;
         }
@@ -990,6 +988,7 @@ class PeersManager {
         Events.on('peer-joined', e => this._onPeerJoined(e.detail));
         Events.on('peer-connected', e => this._onPeerConnected(e.detail.peerId));
         Events.on('peer-disconnected', e => this._onPeerDisconnected(e.detail));
+        Events.on('rtc-connection-failed', e => this._onRtcConnectionFailed(e.detail));
 
         // this device closes connection
         Events.on('room-secrets-deleted', e => this._onRoomSecretsDeleted(e.detail));
@@ -1014,7 +1013,52 @@ class PeersManager {
 
     _onMessage(message) {
         const peerId = message.sender.id;
-        this.peers[peerId].onServerMessage(message);
+        if (message.wsFallback && this._wsConfig && this._wsConfig.wsFallback) {
+            const wasRtcPeer = this.peers[peerId] && this.peers[peerId].rtcSupported;
+            const peer = this._switchToWsPeer(peerId);
+            if (wasRtcPeer) {
+                Events.fire('notify-user', Localization.getTranslation("notifications.connection-relayed"));
+            }
+            if (peer && !peer._isCaller) peer.onServerMessage(message);
+            return;
+        }
+        if (this.peers[peerId]) this.peers[peerId].onServerMessage(message);
+    }
+
+    _onRtcConnectionFailed(peerId) {
+        const peer = this.peers[peerId];
+        if (!peer || !peer.rtcSupported) return;
+
+        if (!this._wsConfig || !this._wsConfig.wsFallback) {
+            Events.fire('notify-user', Localization.getTranslation("notifications.connection-failed"));
+            Events.fire('peer-disconnected', peerId);
+            return;
+        }
+
+        Events.fire('notify-user', Localization.getTranslation("notifications.connection-relayed"));
+        peer._sendSignal({wsFallback: true});
+        this._switchToWsPeer(peerId);
+    }
+
+    _switchToWsPeer(peerId) {
+        const rtcPeer = this.peers[peerId];
+        if (!rtcPeer || !rtcPeer.rtcSupported) return rtcPeer;
+
+        const roomTypes = rtcPeer._getRoomTypes();
+        const wsPeer = new WSPeer(
+            this._server,
+            rtcPeer._isCaller,
+            peerId,
+            roomTypes[0],
+            rtcPeer._roomIds[roomTypes[0]]
+        );
+        wsPeer._roomIds = {...rtcPeer._roomIds};
+        this.peers[peerId] = wsPeer;
+
+        if (rtcPeer._channel) rtcPeer._channel.onclose = null;
+        if (rtcPeer._conn) rtcPeer._conn.close();
+
+        return wsPeer;
     }
 
     _refreshPeer(peerId, roomType, roomId) {

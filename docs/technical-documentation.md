@@ -38,6 +38,14 @@ RTC iceServers and checks what works. \
 Only if the STUN server is not sufficient, \
 the TURN server is used.
 
+Some VPNs, proxies, and managed networks block WebRTC traffic even when
+signaling through the PairDrop server succeeds. When the instance has
+`WS_FALLBACK=true`, PairDrop now switches a failed WebRTC connection to its
+WebSocket relay automatically. If fallback is disabled, configure a TURN
+server for the networks you need to support. WebSocket-relayed transfers pass
+through the PairDrop server and may be slower; only enable this option if the
+instance can handle the extra traffic and you trust its operator.
+
 ![img](https://www.wowza.com/wp-content/uploads/WeRTC-Encryption-Diagrams-01.jpg)
 _Diagram created by wowza.com_
 

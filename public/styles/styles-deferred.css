@@ -428,6 +428,8 @@ x-dialog:not([show]) x-paper {
     padding: 0;
     text-align: center;
     text-transform: uppercase;
+    border: 1px solid var(--surface-outline);
+    border-radius: 10px;
     display: -webkit-box !important;
     display: -webkit-flex !important;
     display: -moz-flex !important;

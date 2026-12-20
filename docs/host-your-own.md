@@ -322,7 +322,9 @@ WS_FALLBACK=true
 > Default: `false`
 >
 > Provides PairDrop to clients with an included websocket fallback \
-> if the peer to peer WebRTC connection is not available to the client.
+> if the peer to peer WebRTC connection is not available to the client. If a
+> WebRTC connection fails (for example, because a VPN or proxy blocks it),
+> both clients automatically switch to the websocket relay.
 >
 > This is not used on the official https://pairdrop.net website, 
 > but you can activate it on your self-hosted instance.\
@@ -331,7 +333,9 @@ WS_FALLBACK=true
 >
 > **Warning:** \
 > All traffic sent between devices using this fallback
-> is routed through the server and therefor not peer to peer!
+> is routed through the server and therefore not peer to peer. Relayed transfers
+> may be slower and use more server bandwidth; only enable fallback if you trust
+> the instance operator.
 > 
 > Beware that the traffic routed via this fallback is readable by the server. \
 > Only ever use this on instances you can trust.

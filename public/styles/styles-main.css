@@ -1737,7 +1737,7 @@ x-no-peers.grow {
     transition: transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1), box-shadow 220ms ease, background-color 220ms ease, border-color 220ms ease;
 }
 
-.empty-state-actions #empty-state-choose-files {
+.empty-state-actions #empty-state-send {
     grid-column: 1 / -1;
     min-height: 58px;
     justify-content: center;
@@ -1748,7 +1748,7 @@ x-no-peers.grow {
     box-shadow: 0 10px 24px color-mix(in srgb, var(--primary-color) 25%, transparent);
 }
 
-.empty-state-actions #empty-state-show-qr {
+.empty-state-actions #empty-state-receive {
     grid-column: 1 / -1;
     justify-self: center;
     width: min(100%, 210px);
@@ -2118,7 +2118,7 @@ footer.column {
         font-size: 13px;
     }
 
-    .empty-state-actions #empty-state-choose-files {
+    .empty-state-actions #empty-state-send {
         min-height: 54px;
     }
 

@@ -17,8 +17,10 @@ class PeersUI {
         this.$shareModeEditBtn = $$('.shr-panel .edit-btn');
         this.$shareModeMultiSelectBtn = $$('.shr-panel .multi-select-btn');
         this.$shareModeSendSelectedBtn = $$('.shr-panel .send-selected-btn');
-        this.$emptyStateChooseFilesBtn = $('empty-state-choose-files');
+        this.$emptyStateSendBtn = $('empty-state-send');
+        this.$emptyStateReceiveBtn = $('empty-state-receive');
         this.$emptyStateFileInput = $('empty-state-file-input');
+        this.$connectReceiverBtn = $$('.shr-panel .connect-receiver-btn');
 
         this.peers = {};
 
@@ -55,15 +57,17 @@ class PeersUI {
         this.$shareModeCancelBtn.addEventListener('click', _ => this._deactivateShareMode());
         this.$shareModeMultiSelectBtn.addEventListener('click', _ => this._toggleRecipientSelectionMode());
         this.$shareModeSendSelectedBtn.addEventListener('click', _ => this._sendShareToSelected());
-        this.$emptyStateChooseFilesBtn.addEventListener('click', _ => this.$emptyStateFileInput.click());
+        this.$emptyStateSendBtn.addEventListener('click', _ => this.$emptyStateFileInput.click());
+        this.$emptyStateReceiveBtn.addEventListener('click', _ => Events.fire('start-receive-flow'));
+        this.$connectReceiverBtn.addEventListener('click', _ => Events.fire('start-send-flow'));
         this.$emptyStateFileInput.addEventListener('change', e => {
             const files = [...e.target.files];
             e.target.value = '';
-            if (files.length > 0) Events.fire('activate-share-mode', {files});
+            if (files.length > 0) {
+                Events.fire('activate-share-mode', {files});
+                if (!$$('x-peer')) Events.fire('start-send-flow');
+            }
         });
-        $('empty-state-pair-device').addEventListener('click', _ => $('pair-device').click());
-        $('empty-state-join-room').addEventListener('click', _ => $('join-public-room').click());
-        $('empty-state-show-qr').addEventListener('click', _ => $('join-public-room').click());
 
         Events.on('peer-display-name-changed', e => this._onPeerDisplayNameChanged(e));
 
@@ -137,6 +141,7 @@ class PeersUI {
             descriptor: this.shareMode.descriptor,
             selectingRecipients: this.shareMode.selectingRecipients
         });
+        this._updateConnectReceiverButton();
     }
 
     _redrawPeerRoomTypes(peerId) {
@@ -175,6 +180,7 @@ class PeersUI {
         const $peer = $(peerId);
         if (!$peer) return;
         $peer.remove();
+        this._updateConnectReceiverButton();
         this._evaluateOverflowingPeers();
 
         // If no peer is shown -> start background animation again
@@ -349,6 +355,7 @@ class PeersUI {
         this.$xInstructions.setAttribute('mobile', mobile);
 
         this.$sharePanel.removeAttribute('hidden');
+        this._updateConnectReceiverButton();
 
         this.$shareModeDescriptor.removeAttribute('hidden');
         this.$shareModeDescriptorItem.innerText = descriptorItem;
@@ -487,6 +494,10 @@ class PeersUI {
         const mobileKey = `instructions.x-instructions-${mode}_mobile`;
         this.$xInstructions.setAttribute('desktop', Localization.getTranslation(desktopKey, null, {descriptor: this.shareMode.descriptor}));
         this.$xInstructions.setAttribute('mobile', Localization.getTranslation(mobileKey, null, {descriptor: this.shareMode.descriptor}));
+    }
+
+    _updateConnectReceiverButton() {
+        this.$connectReceiverBtn.toggleAttribute('hidden', !!$$('x-peer'));
     }
 
     async _sendShareToSelected() {
@@ -1818,6 +1829,9 @@ class PublicRoomDialog extends Dialog {
         this.$key = this.$el.querySelector('.key');
         this.$qrCode = this.$el.querySelector('.key-qr-code');
         this.$form = this.$el.querySelector('form');
+        this.$inviteSection = this.$el.querySelector('.room-invite');
+        this.$joinSection = this.$el.querySelector('.room-join');
+        this.$flowDivider = this.$el.querySelector('.room-flow-divider');
         this.$closeBtn = this.$el.querySelector('[close]');
         this.$leaveBtn = this.$el.querySelector('.leave-room');
         this.$joinSubmitBtn = this.$el.querySelector('button[type="submit"]');
@@ -1846,6 +1860,8 @@ class PublicRoomDialog extends Dialog {
         Events.on('peer-joined', e => this._onPeerJoined(e.detail));
         Events.on('public-room-id-invalid', e => this._onPublicRoomIdInvalid(e.detail));
         Events.on('public-room-left', _ => this._onPublicRoomLeft());
+        Events.on('start-send-flow', _ => this._startSendFlow());
+        Events.on('start-receive-flow', _ => this._startReceiveFlow());
         this.$el.addEventListener('paste', e => this._onPaste(e));
         this.$qrCode.addEventListener('click', _ => this._copyShareRoomUrl());
 
@@ -1868,6 +1884,7 @@ class PublicRoomDialog extends Dialog {
     }
 
     _onHeaderBtnClick() {
+        this._setFlow(null);
         if (this.roomId) {
             this.show();
         }
@@ -1876,7 +1893,31 @@ class PublicRoomDialog extends Dialog {
         }
     }
 
-    _createPublicRoom() {
+    _setFlow(flow) {
+        this.$inviteSection.toggleAttribute('hidden', flow === 'send');
+        this.$joinSection.toggleAttribute('hidden', flow === 'receive');
+        this.$flowDivider.toggleAttribute('hidden', !!flow);
+        this.$joinSubmitBtn.toggleAttribute('hidden', flow === 'receive');
+        this.$leaveBtn.toggleAttribute('hidden', !!flow);
+    }
+
+    _startSendFlow() {
+        this._setFlow('send');
+        this.show();
+    }
+
+    _startReceiveFlow() {
+        this._setFlow('receive');
+        if (this.roomId) {
+            this.show();
+        }
+        else {
+            this._createPublicRoom();
+        }
+    }
+
+    _createPublicRoom(showWhenCreated = true) {
+        this._showWhenRoomCreated = showWhenCreated;
         Events.fire('create-public-room');
     }
 
@@ -1885,7 +1926,8 @@ class PublicRoomDialog extends Dialog {
 
         this._setKeyAndQrCode();
 
-        this.show();
+        if (this._showWhenRoomCreated) this.show();
+        this._showWhenRoomCreated = false;
 
         sessionStorage.setItem('public_room_id', roomId);
     }
@@ -1944,7 +1986,7 @@ class PublicRoomDialog extends Dialog {
 
         const roomId = sessionStorage.getItem('public_room_id');
         if (!roomId) {
-            this._createPublicRoom();
+            this._createPublicRoom(false);
             return;
         }
 

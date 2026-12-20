@@ -1,5 +1,16 @@
 # How-To
 
+## Send or receive files
+
+1. On the receiving device, choose **Receive** and keep the room QR code or five-letter code visible.
+2. On the sending device, choose **Send** and select the files.
+3. Enter the receiver's code when prompted, then tap the receiver's device.
+4. Accept the transfer on the receiving device.
+
+If the devices are already connected, choose **Send**, select files, and tap the recipient. Pairing devices from the header is optional and saves a connection for future visits.
+
+<br>
+
 ## Send to multiple devices
 
 Drop or paste files/text, or share them into PairDrop. Choose **Select multiple**, tap or click each recipient, then choose **Send selected**. Each recipient gets the usual individual transfer request.
