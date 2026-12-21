@@ -922,12 +922,14 @@ class Peer {
     _onChunkReceived(chunk) {
         if(!this._digester || (!(chunk.byteLength || chunk.size) && this._digester._size !== 0)) return;
 
-        this._digester.unchunk(chunk);
-        const progress = this._digester.progress;
+        const digester = this._digester;
+        digester.unchunk(chunk);
+        const progress = digester.progress;
 
         if (progress > 1) {
             this._abortTransfer();
         }
+        if (progress === 1) return;
 
         this._onDownloadProgress(progress);
 
@@ -1035,6 +1037,7 @@ class Peer {
         this._digester = null;
         this._lastCompletedTransferId = transferId;
         this._lastCompletedFileCount = this._receivedFileCount - this._requestAccepted.header.length;
+        this._sendProgress(1);
         this.sendJSON({type: 'file-transfer-complete'});
         Events.fire('file-transfer-recorded', {peerId: this._peerId, name: fileBlob.name, direction: 'received'});
 
@@ -1062,6 +1065,7 @@ class Peer {
             this._transferId = null;
             this._transferFiles = null;
             this._pauseRequested = false;
+            Events.fire('set-progress', {peerId: this._peerId, progress: 1, status: 'wait'});
             Events.fire('notify-user', Localization.getTranslation("notifications.file-transfer-completed"));
             Events.fire('files-sent'); // used by 'Snapdrop & PairDrop for Android' app
         }

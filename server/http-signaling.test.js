@@ -100,6 +100,29 @@ test('HTTP signaling rejects unauthenticated messages', async () => {
     })).status, 401);
 });
 
+test('HTTP room relay delivers transfer and recovery messages in order', async () => {
+    const sender = await createSession();
+    const receiver = await createSession();
+    try {
+        await send(sender, {type: 'create-public-room'});
+        const created = await poll(sender);
+        const roomId = created.find(message => message.type === 'public-room-created').roomId;
+        await send(receiver, {type: 'join-public-room', publicRoomId: roomId});
+        await poll(receiver);
+        const receiverId = receiver.messages.find(message => message.type === 'display-name').peerId;
+        const types = ['text', 'request', 'header', 'ws-chunk', 'transfer-control', 'resume-transfer', 'resume-transfer-response'];
+        for (const type of types) {
+            await send(sender, {type, to: receiverId, roomType: 'public-id', roomId, chunk: 'YQ=='});
+        }
+        const relayed = await poll(receiver);
+        assert.deepEqual(relayed.map(message => message.type), types);
+    } finally {
+        await Promise.all([sender, receiver].map(session => fetch(base, {
+            method: 'DELETE', headers: {Authorization: `Bearer ${session.token}`}
+        })));
+    }
+});
+
 test('browser HTTP transport exchanges messages and closes its session', async () => {
     const source = readFileSync(new URL('../public/scripts/network.js', import.meta.url), 'utf8');
     const HttpConnection = runInNewContext(`${source}\nHttpConnection`, {

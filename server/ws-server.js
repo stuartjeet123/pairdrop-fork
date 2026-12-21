@@ -179,6 +179,9 @@ export default class PairDropWsServer {
             case 'partition-received':
             case 'progress':
             case 'files-transfer-response':
+            case 'resume-transfer':
+            case 'resume-transfer-response':
+            case 'transfer-control':
             case 'file-transfer-complete':
             case 'message-transfer-complete':
             case 'text':

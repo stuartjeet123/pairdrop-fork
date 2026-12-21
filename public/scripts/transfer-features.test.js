@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
+import {Blob, File} from 'node:buffer';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {TextEncoder} from 'node:util';
@@ -18,6 +19,8 @@ const globals = {
         readAsArrayBuffer() {}
     },
     crypto: webcrypto,
+    Blob,
+    File,
     TextEncoder,
     PersistentStorage: {
         addedRoomSecrets: [],
@@ -75,6 +78,9 @@ test('a batch reports each file, and only acknowledged files enter history', () 
     peer._onFileTransferCompleted();
     assert.deepEqual(events.filter(e => e.type === 'file-transfer-recorded').map(e => e.detail.name), ['one.txt', 'two.txt']);
     assert.equal(peer._busy, false);
+    const finalProgress = events.filter(e => e.type === 'set-progress').at(-1).detail;
+    assert.equal(finalProgress.progress, 1);
+    assert.equal(finalProgress.status, 'wait');
 });
 
 test('a mismatched received file is not acknowledged or saved', async () => {
@@ -101,9 +107,29 @@ test('a validated received file is acknowledged and recorded', async () => {
     peer._totalBytesReceived = 0;
     peer.sendJSON = message => sent.push(message);
     await peer._onFileReceived({name: 'good.txt', size: 3});
-    assert.equal(sent[0].type, 'file-transfer-complete');
+    assert.equal(sent[0].type, 'progress');
+    assert.equal(sent[1].type, 'file-transfer-complete');
     assert.equal(events.find(e => e.type === 'file-transfer-recorded').detail.direction, 'received');
     assert.equal(events.find(e => e.type === 'files-received').detail.files.length, 1);
+});
+
+test('completing a received chunk does not interrupt the connection', () => {
+    events.length = 0;
+    const sent = [];
+    const peer = Object.create(Peer.prototype);
+    peer._peerId = 'peer';
+    peer._requestAccepted = {transferId: 'transfer', header: [{name: 'good.txt', size: 3}], imagesOnly: false, totalSize: 3};
+    peer._receivedFileCount = 1;
+    peer._filesReceived = [];
+    peer._totalBytesReceived = 0;
+    peer._lastProgress = 0;
+    peer.sendJSON = message => sent.push(message);
+    peer._createFileDigester({name: 'good.txt', size: 3, mime: 'text/plain'});
+    assert.doesNotThrow(() => peer._onChunkReceived(new Uint8Array([1, 2, 3]).buffer));
+    assert.equal(peer._digester, null);
+    assert.equal(events.find(e => e.type === 'files-received').detail.files[0].name, 'good.txt');
+    assert.deepEqual(sent.map(message => message.type), ['progress', 'file-transfer-complete']);
+    assert.equal(sent[0].progress, 1);
 });
 
 test('history remains off by default, keeps only metadata, and disabling deletes it', () => {
@@ -276,7 +302,7 @@ test('restoring partial receive state rebinds completion to the new peer', async
 
     await restoredPeer._digester._callback({name: 'current.bin', size: 4});
 
-    assert.equal(sent[0].type, 'file-transfer-complete');
+    assert.equal(sent[1].type, 'file-transfer-complete');
     assert.ok(events.some(e => e.type === 'files-received'));
 });
 
