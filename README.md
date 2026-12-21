@@ -66,6 +66,7 @@ Always connect to known devices
 Connect to others in complex network situations, or over the Internet.
 
 * Enter a public room via a 5-letter code or a QR-code.
+* Choose **Create room** to show an invitation, or **Join room** to enter a code. In an active room, use **Invite a device** to show the invitation again.
 * Enter a public room to temporarily connect to devices outside your local network.
 * All devices in the same public room see each other.
 * Public rooms are temporary. Closing PairDrop  leaves all rooms.

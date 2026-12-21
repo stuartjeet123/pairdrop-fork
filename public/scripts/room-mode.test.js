@@ -84,6 +84,17 @@ test('an empty newly-created room becomes active and leaving clears it', () => {
     assert.deepEqual(events.filter(event => event.type === 'room-active').map(event => event.detail), ['abcde', null]);
 });
 
+test('a new room keeps its invitation open until a device joins', () => {
+    const dialog = Object.create(PublicRoomDialog.prototype);
+    dialog.roomId = 'abcde';
+    let hidden = 0;
+    dialog.hide = () => hidden++;
+    dialog._onPeers({roomType: 'public-id', roomId: 'abcde', peers: []});
+    assert.equal(hidden, 0);
+    dialog._onPeerJoined({roomId: 'abcde', peer: {id: 'device'}});
+    assert.equal(hidden, 1);
+});
+
 test('first connection waits for explicit create or join', () => {
     storage.clear();
     const dialog = Object.create(PublicRoomDialog.prototype);

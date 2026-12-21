@@ -79,6 +79,7 @@ class PeersUI {
         });
         $('room-create').addEventListener('click', _ => Events.fire('room-create-request'));
         $('room-join').addEventListener('click', _ => Events.fire('room-join-request'));
+        $('room-invite').addEventListener('click', _ => Events.fire('start-receive-flow'));
         $('room-leave').addEventListener('click', _ => Events.fire('room-leave-request'));
         $('room-files').addEventListener('click', _ => this.$roomFiles.click());
         $('room-text').addEventListener('click', _ => Events.fire('room-text-request'));
@@ -2137,7 +2138,7 @@ class PublicRoomDialog extends Dialog {
         Events.on('public-room-left', _ => this._onPublicRoomLeft());
         Events.on('start-send-flow', _ => this._startSendFlow());
         Events.on('start-receive-flow', _ => this._startReceiveFlow());
-        Events.on('room-create-request', _ => this._createPublicRoom());
+        Events.on('room-create-request', _ => this._startReceiveFlow());
         Events.on('room-join-request', _ => this._startSendFlow());
         Events.on('room-leave-request', _ => this._leavePublicRoom());
         this.$el.addEventListener('paste', e => this._onPaste(e));
@@ -2202,6 +2203,7 @@ class PublicRoomDialog extends Dialog {
     _onPublicRoomCreated(roomId) {
         this.roomId = roomId;
 
+        this._setFlow('receive');
         this._setKeyAndQrCode();
 
         if (this._showWhenRoomCreated) this.show();
@@ -2298,7 +2300,7 @@ class PublicRoomDialog extends Dialog {
     _onPeers(message) {
         if (message.roomType !== 'public-id') return;
         if (message.roomId === this.roomId || message.roomId === this.roomIdJoin) {
-            this._evaluateJoinedRoom(message.roomId);
+            this._evaluateJoinedRoom(message.roomId, message.roomId === this.roomId && message.peers.length === 0);
             return;
         }
 
@@ -2317,13 +2319,13 @@ class PublicRoomDialog extends Dialog {
         this._evaluateJoinedRoom(roomId);
     }
 
-    _evaluateJoinedRoom(roomId) {
+    _evaluateJoinedRoom(roomId, keepInviteOpen = false) {
         const isInitiatedRoomId = roomId === this.roomId;
         const isJoinedRoomId = roomId === this.roomIdJoin;
 
         if (!roomId || !(isInitiatedRoomId || isJoinedRoomId)) return;
 
-        this.hide();
+        if (!keepInviteOpen) this.hide();
 
         sessionStorage.setItem('public_room_id', roomId);
 

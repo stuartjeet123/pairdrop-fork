@@ -114,16 +114,42 @@
     <div id="center" class="opacity-0">
         <!-- Peers -->
         <x-peers class="center grow-5" inert></x-peers>
-        <div id="room-controls" class="panel column center">
-            <div class="room-entry row wrap center">
-                <button id="room-create" class="btn btn-primary btn-rounded" type="button" data-i18n-key="instructions.create-room" data-i18n-attrs="text"></button>
-                <button id="room-join" class="btn btn-secondary btn-rounded" type="button" data-i18n-key="instructions.join-room" data-i18n-attrs="text"></button>
+        <div id="room-controls">
+            <div class="room-entry">
+                <div class="room-intro">
+                    <span class="room-eyebrow"><span aria-hidden="true"></span><span data-i18n-key="instructions.room-eyebrow" data-i18n-attrs="text"></span></span>
+                    <h1 data-i18n-key="instructions.room-title" data-i18n-attrs="text"></h1>
+                    <p data-i18n-key="instructions.room-subtitle" data-i18n-attrs="text"></p>
+                    <div class="room-actions">
+                        <button id="room-create" class="room-action room-action-primary" type="button">
+                            <span class="room-action-icon" aria-hidden="true"><svg class="icon"><use xlink:href="#public-room-icon"></use></svg></span>
+                            <span class="room-action-copy"><strong data-i18n-key="instructions.create-room" data-i18n-attrs="text"></strong><small data-i18n-key="instructions.create-room-description" data-i18n-attrs="text"></small></span>
+                            <span class="room-action-arrow" aria-hidden="true">&#8599;</span>
+                        </button>
+                        <button id="room-join" class="room-action" type="button">
+                            <span class="room-action-icon" aria-hidden="true"><svg class="icon"><use xlink:href="#wifi-tethering"></use></svg></span>
+                            <span class="room-action-copy"><strong data-i18n-key="instructions.join-room" data-i18n-attrs="text"></strong><small data-i18n-key="instructions.join-room-description" data-i18n-attrs="text"></small></span>
+                            <span class="room-action-arrow" aria-hidden="true">&#8599;</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="room-art" aria-hidden="true">
+                    <div class="room-art-orbit room-art-orbit-outer"></div>
+                    <div class="room-art-orbit room-art-orbit-inner"></div>
+                    <div class="room-art-device room-art-device-back"><svg class="icon"><use xlink:href="#file"></use></svg></div>
+                    <div class="room-art-center"><svg class="icon"><use xlink:href="#wifi-tethering"></use></svg></div>
+                    <div class="room-art-device room-art-device-front"><svg class="icon"><use xlink:href="#file"></use></svg></div>
+                    <span class="room-art-dot room-art-dot-one"></span><span class="room-art-dot room-art-dot-two"></span>
+                </div>
             </div>
-            <div class="room-share column center" hidden>
+            <div class="room-share" hidden>
+                <span class="room-eyebrow"><span aria-hidden="true"></span><span data-i18n-key="instructions.room-active" data-i18n-attrs="text"></span></span>
                 <span class="room-label"></span>
-                <div class="row wrap center">
+                <p data-i18n-key="instructions.room-active-description" data-i18n-attrs="text"></p>
+                <div class="room-share-actions">
                     <button id="room-files" class="btn btn-primary btn-rounded" type="button" data-i18n-key="instructions.send-files-room" data-i18n-attrs="text"></button>
                     <button id="room-text" class="btn btn-secondary btn-rounded" type="button" data-i18n-key="instructions.send-text-room" data-i18n-attrs="text"></button>
+                    <button id="room-invite" class="btn btn-secondary btn-rounded" type="button" data-i18n-key="instructions.invite-device" data-i18n-attrs="text"></button>
                     <button id="room-leave" class="btn btn-grey btn-rounded" type="button" data-i18n-key="dialogs.leave" data-i18n-attrs="text"></button>
                 </div>
                 <input id="room-file-input" type="file" multiple hidden>
