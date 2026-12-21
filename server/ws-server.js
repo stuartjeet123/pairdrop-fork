@@ -1,5 +1,6 @@
 import {WebSocketServer} from "ws";
 import crypto from "crypto"
+import express from "express";
 
 import Peer from "./peer.js";
 import {hasher, randomizer} from "./helper.js";
@@ -12,14 +13,95 @@ export default class PairDropWsServer {
         this._rooms = {}; // { roomId: peers[] }
 
         this._roomSecrets = {}; // { pairKey: roomSecret }
-        this._keepAliveTimers = {};
+        this._keepAliveTimers = new Map();
 
         this._wss = new WebSocketServer({ server });
         this._wss.on('connection', (socket, request) => this._onConnection(new Peer(socket, request, conf)));
+
+        this._httpSessions = new Map();
+        this._httpJson = express.json({ limit: '1mb' });
+        const cleanup = setInterval(() => {
+            for (const session of this._httpSessions.values()) {
+                if (Date.now() - session.lastSeen > 20000) this._disconnect(session.peer);
+            }
+        }, 5000);
+        cleanup.unref();
+    }
+
+    handleHttp(req, res, next) {
+        res.set('Cache-Control', 'no-store');
+        if (req.method === 'POST' && req.path === '/connect') {
+            const token = crypto.randomUUID();
+            const session = { token, messages: [], lastSeen: Date.now(), pending: null };
+            const socket = {
+                isHttp: true,
+                on: () => {},
+                send: message => {
+                    if (session.messages.length >= 500) {
+                        console.warn('HTTP signaling queue limit reached; disconnecting peer');
+                        this._disconnect(session.peer);
+                        return;
+                    }
+                    session.messages.push(JSON.parse(message));
+                    if (session.pending) {
+                        const pending = session.pending;
+                        session.pending = null;
+                        pending.json(session.messages.splice(0));
+                    }
+                },
+                terminate: () => {
+                    this._httpSessions.delete(token);
+                    if (session.pending) {
+                        session.pending.sendStatus(410);
+                        session.pending = null;
+                    }
+                }
+            };
+            session.peer = new Peer(socket, req, this._conf);
+            this._httpSessions.set(token, session);
+            this._onConnection(session.peer);
+            return res.json({ token, messages: session.messages.splice(0) });
+        }
+
+        const token = req.get('Authorization')?.replace(/^Bearer /, '');
+        const session = token && this._httpSessions.get(token);
+        if (!session) return res.sendStatus(401);
+        session.lastSeen = Date.now();
+
+        if (req.method === 'GET' && req.path === '/') {
+            if (session.pending) return res.sendStatus(409);
+            if (session.messages.length) return res.json(session.messages.splice(0));
+            session.pending = res;
+            const timeout = setTimeout(() => {
+                if (session.pending === res) {
+                    session.pending = null;
+                    res.json([]);
+                }
+            }, 10000);
+            res.on('close', () => {
+                clearTimeout(timeout);
+                if (session.pending === res) session.pending = null;
+            });
+            return;
+        }
+        if (req.method === 'POST' && req.path === '/') {
+            return this._httpJson(req, res, error => {
+                if (error) return next(error);
+                if (!req.body || typeof req.body.type !== 'string') return res.sendStatus(400);
+                this._onMessage(session.peer, JSON.stringify(req.body));
+                res.sendStatus(204);
+            });
+        }
+        if (req.method === 'DELETE' && req.path === '/') {
+            this._disconnect(session.peer);
+            return res.sendStatus(204);
+        }
+        res.sendStatus(404);
     }
 
     _onConnection(peer) {
         peer.socket.on('message', message => this._onMessage(peer, message));
+        peer.socket.on('close', () => this._disconnect(peer));
         peer.socket.onerror = e => console.error(e);
 
         this._keepAlive(peer);
@@ -117,6 +199,8 @@ export default class PairDropWsServer {
             ? sender.ip
             : message.roomId;
 
+        if (message.roomType === 'public-id' && this._rooms[room]?.[sender.id] !== sender) return;
+
         // relay message to recipient
         if (message.to && Peer.isValidUuid(message.to) && this._rooms[room]) {
             const recipient = this._rooms[room][message.to];
@@ -135,11 +219,13 @@ export default class PairDropWsServer {
     }
 
     _disconnect(sender) {
+        if (sender.disconnected) return;
+        sender.disconnected = true;
         this._removePairKey(sender.pairKey);
         sender.pairKey = null;
 
         this._cancelKeepAlive(sender);
-        delete this._keepAliveTimers[sender.id];
+        this._keepAliveTimers.delete(sender);
 
         this._leaveIpRoom(sender, true);
         this._leaveAllSecretRooms(sender, true);
@@ -240,7 +326,10 @@ export default class PairDropWsServer {
     }
 
     _onCreatePublicRoom(sender) {
-        let publicRoomId = randomizer.getRandomString(5, true).toLowerCase();
+        let publicRoomId;
+        do {
+            publicRoomId = randomizer.getRandomString(5, true).toLowerCase();
+        } while (this._rooms[publicRoomId]);
 
         this._send(sender, {
             type: 'public-room-created',
@@ -368,7 +457,7 @@ export default class PairDropWsServer {
     }
 
     _leaveRoom(peer, roomType, roomId, disconnect = false) {
-        if (!this._rooms[roomId] || !this._rooms[roomId][peer.id]) return;
+        if (this._rooms[roomId]?.[peer.id] !== peer) return;
 
         // remove peer from room
         delete this._rooms[roomId][peer.id];
@@ -451,16 +540,17 @@ export default class PairDropWsServer {
 
     _keepAlive(peer) {
         this._cancelKeepAlive(peer);
-        let timeout = 1000;
+        let timeout = peer.socket.isHttp ? 5000 : 1000;
 
-        if (!this._keepAliveTimers[peer.id]) {
-            this._keepAliveTimers[peer.id] = {
+        if (!this._keepAliveTimers.has(peer)) {
+            this._keepAliveTimers.set(peer, {
                 timer: 0,
                 lastBeat: Date.now()
-            };
+            });
         }
 
-        if (Date.now() - this._keepAliveTimers[peer.id].lastBeat > 5 * timeout) {
+        const keepAlive = this._keepAliveTimers.get(peer);
+        if (Date.now() - keepAlive.lastBeat > 5 * timeout) {
             // Disconnect peer if unresponsive for 10s
             this._disconnect(peer);
             return;
@@ -468,18 +558,18 @@ export default class PairDropWsServer {
 
         this._send(peer, { type: 'ping' });
 
-        this._keepAliveTimers[peer.id].timer = setTimeout(() => this._keepAlive(peer), timeout);
+        keepAlive.timer = setTimeout(() => this._keepAlive(peer), timeout);
     }
 
     _cancelKeepAlive(peer) {
-        if (this._keepAliveTimers[peer.id]?.timer) {
-            clearTimeout(this._keepAliveTimers[peer.id].timer);
+        if (this._keepAliveTimers.get(peer)?.timer) {
+            clearTimeout(this._keepAliveTimers.get(peer).timer);
         }
     }
 
     _setKeepAliveTimerToNow(peer) {
-        if (this._keepAliveTimers[peer.id]?.lastBeat) {
-            this._keepAliveTimers[peer.id].lastBeat = Date.now();
+        if (this._keepAliveTimers.get(peer)) {
+            this._keepAliveTimers.get(peer).lastBeat = Date.now();
         }
     }
 }

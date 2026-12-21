@@ -16,6 +16,10 @@
         "expand_title": "Agrandir entête bouton ligne"
     },
     "instructions": {
+        "create-room": "Créer une salle",
+        "join-room": "Rejoindre une salle",
+        "send-files-room": "Envoyer des fichiers à la salle",
+        "send-text-room": "Envoyer du texte à la salle",
         "no-peers_data-drop-bg": "Déposer pour choisir le destinataire",
         "no-peers-title": "Ouvrez PairDrop sur d'autres appareils pour envoyer des fichiers",
         "no-peers-subtitle": "Associez des appareils ou entrez dans une salle publique pour être visible sur d'autres réseaux",
@@ -123,6 +127,8 @@
         "mastodon_title": "Écrire à propos de PairDrop sur Mastodon"
     },
     "notifications": {
+        "join-room-first": "Créez ou rejoignez une salle avant d'envoyer.",
+        "no-room-members": "Attendez qu'un autre appareil rejoigne votre salle.",
         "display-name-changed-permanently": "Le nom d'affichage est modifié de manière permanente",
         "display-name-changed-temporarily": "Le nom d'affichage est modifié uniquement pour cette session",
         "display-name-random-again": "Le nom d'affichage est à nouveau généré aléatoirement",

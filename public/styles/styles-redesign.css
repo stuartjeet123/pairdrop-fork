@@ -1861,3 +1861,15 @@ x-peer label {
         transition-duration: 0.01ms !important;
     }
 }
+
+#center:not(.room-joined) > x-peers,
+#center > x-no-peers.grow,
+#center > x-instructions,
+#center > .shr-panel,
+#center x-peer:not(.type-public-id) {
+    display: none;
+}
+
+#center > x-peers[inert] x-peer {
+    pointer-events: none;
+}

@@ -1,5 +1,17 @@
 # Deployment Notes
 
+If a browser's WebSocket connection is blocked, PairDrop falls back to HTTP signaling
+on the same server. File transfers still need a working WebRTC peer-to-peer or TURN
+connection, unless `WS_FALLBACK=true` enables server-relayed transfers (which can
+also run over HTTP, more slowly). Instances using `SIGNALING_SERVER` still require
+WebSocket access to that separate signaling server. The included Docker Compose stack
+enables server-relayed transfers; plan for the additional server bandwidth.
+
+On the included client, create a room or join one with its five-letter code before
+sharing. Send files or text from the room controls to every connected device in the
+room. Recipients still choose whether to accept incoming files; leaving the room
+stops sharing with its members.
+
 ## TURN server for Internet Transfer
 
 Beware that you have to host your own TURN server to enable transfers between different networks.

@@ -83,7 +83,7 @@
                 <use xlink:href="#homescreen"></use>
             </svg>
         </div>
-        <div id="pair-device" class="icon-button" data-i18n-key="header.pair-device" data-i18n-attrs="title">
+        <div id="pair-device" class="icon-button" data-i18n-key="header.pair-device" data-i18n-attrs="title" hidden>
             <svg class="icon">
                 <use xlink:href="#pair-device-icon"></use>
             </svg>
@@ -113,7 +113,22 @@
     <!-- Center -->
     <div id="center" class="opacity-0">
         <!-- Peers -->
-        <x-peers class="center grow-5"></x-peers>
+        <x-peers class="center grow-5" inert></x-peers>
+        <div id="room-controls" class="panel column center">
+            <div class="room-entry row wrap center">
+                <button id="room-create" class="btn btn-primary btn-rounded" type="button" data-i18n-key="instructions.create-room" data-i18n-attrs="text"></button>
+                <button id="room-join" class="btn btn-secondary btn-rounded" type="button" data-i18n-key="instructions.join-room" data-i18n-attrs="text"></button>
+            </div>
+            <div class="room-share column center" hidden>
+                <span class="room-label"></span>
+                <div class="row wrap center">
+                    <button id="room-files" class="btn btn-primary btn-rounded" type="button" data-i18n-key="instructions.send-files-room" data-i18n-attrs="text"></button>
+                    <button id="room-text" class="btn btn-secondary btn-rounded" type="button" data-i18n-key="instructions.send-text-room" data-i18n-attrs="text"></button>
+                    <button id="room-leave" class="btn btn-grey btn-rounded" type="button" data-i18n-key="dialogs.leave" data-i18n-attrs="text"></button>
+                </div>
+                <input id="room-file-input" type="file" multiple hidden>
+            </div>
+        </div>
         <x-no-peers class="center grow" data-i18n-key="instructions.no-peers" data-i18n-attrs="data-drop-bg">
             <section class="empty-state-copy">
                 <h2 data-i18n-key="instructions.no-peers-title" data-i18n-attrs="text"></h2>

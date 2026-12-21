@@ -75,7 +75,9 @@ class ServerConnection {
                 persistent: true
             });
         }
-        const ws = new WebSocket(this._endpoint());
+        const ws = this._useHttpFallback
+            ? new HttpConnection(this._endpoint())
+            : new WebSocket(this._endpoint());
         ws.binaryType = 'arraybuffer';
         ws.onopen = _ => this._onOpen();
         ws.onmessage = e => this._onMessage(e.data);
@@ -116,7 +118,7 @@ class ServerConnection {
 
     _onJoinPublicRoom(roomId, createIfInvalid) {
         if (!this._isConnected()) {
-            setTimeout(() => this._onJoinPublicRoom(roomId), 1000);
+            setTimeout(() => this._onJoinPublicRoom(roomId, createIfInvalid), 1000);
             return;
         }
         this.send({ type: 'join-public-room', publicRoomId: roomId, createIfInvalid: createIfInvalid });
@@ -282,6 +284,11 @@ class ServerConnection {
 
     _onDisconnect() {
         console.log('WS: server disconnected');
+        if (this._socket instanceof WebSocket && this._wsFailed && !this._config.signalingServer) {
+            this._useHttpFallback = true;
+            console.warn('WebSocket unavailable; using HTTP signaling.');
+        }
+        this._wsFailed = false;
         setTimeout(() => {
             this._isReconnect = true;
             Events.fire('ws-disconnected');
@@ -308,11 +315,93 @@ class ServerConnection {
 
     _onError(e) {
         console.error(e);
+        if (this._socket instanceof WebSocket) this._wsFailed = true;
     }
 
     _reconnect() {
         this._disconnect();
         this._connect();
+    }
+}
+
+class HttpConnection {
+    constructor(endpoint) {
+        const url = new URL(endpoint);
+        url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+        url.pathname += '/http';
+        this._url = url;
+        this.readyState = this.CONNECTING = 0;
+        this.OPEN = 1;
+        this.CLOSED = 3;
+        this._sendChain = Promise.resolve();
+        this._controller = new AbortController();
+        this._start();
+    }
+
+    async _start() {
+        try {
+            const connectUrl = new URL(this._url);
+            connectUrl.pathname += '/connect';
+            const response = await fetch(connectUrl, { method: 'POST', cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP signaling: ${response.status}`);
+            const { token, messages } = await response.json();
+            if (this.readyState === this.CLOSED) return;
+            this._token = token;
+            this.readyState = this.OPEN;
+            this.onopen();
+            for (const message of messages) this.onmessage({ data: JSON.stringify(message) });
+            while (this.readyState === this.OPEN) {
+                const response = await fetch(this._url, {
+                    headers: { Authorization: `Bearer ${token}` },
+                    cache: 'no-store',
+                    signal: this._controller.signal
+                });
+                if (!response.ok) throw new Error(`HTTP signaling poll: ${response.status}`);
+                for (const message of await response.json()) {
+                    if (this.readyState !== this.OPEN) break;
+                    this.onmessage({ data: JSON.stringify(message) });
+                }
+            }
+        } catch (error) {
+            if (this.readyState === this.CLOSED) return;
+            console.error(error);
+            this.onerror(error);
+            this.readyState = this.CLOSED;
+            this.onclose();
+        }
+    }
+
+    send(message) {
+        this._sendChain = this._sendChain.then(async () => {
+            if (this.readyState !== this.OPEN) return;
+            const response = await fetch(this._url, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${this._token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: message
+            });
+            if (!response.ok) throw new Error(`HTTP signaling send: ${response.status}`);
+        }).catch(error => {
+            if (this.readyState === this.CLOSED) return;
+            console.error(error);
+            this.onerror(error);
+            this.close();
+            this.onclose();
+        });
+    }
+
+    close() {
+        this.readyState = this.CLOSED;
+        this._controller.abort();
+        if (this._token) {
+            return fetch(this._url, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${this._token}` },
+                keepalive: true
+            }).catch(error => console.error('HTTP signaling disconnect failed:', error));
+        }
     }
 }
 
@@ -515,6 +604,7 @@ class Peer {
     }
 
     _onMessage(message) {
+        if (this._roomIds['public-id'] !== this._server.activeRoomId || !this._server.activeRoomId) return;
         if (typeof message !== 'string') {
             this._onChunkReceived(message);
             return;
@@ -979,6 +1069,11 @@ class PeersManager {
     constructor(serverConnection) {
         this.peers = {};
         this._server = serverConnection;
+        this._connectedPeerIds = new Set();
+        Events.on('room-active', e => {
+            this._roomId = e.detail;
+            this._server.activeRoomId = e.detail;
+        });
         Events.on('signal', e => this._onMessage(e.detail));
         Events.on('peers', e => this._onPeers(e.detail));
         Events.on('files-selected', e => this._onFilesSelected(e.detail));
@@ -1083,6 +1178,7 @@ class PeersManager {
     }
 
     _createOrRefreshPeer(isCaller, peerId, roomType, roomId, rtcSupported) {
+        if (roomType !== 'public-id') return;
         if (this._peerExists(peerId)) {
             this._refreshPeer(peerId, roomType, roomId);
             return;
@@ -1114,6 +1210,7 @@ class PeersManager {
         if (!this._wsConfig.wsFallback) return;
 
         const messageJSON = JSON.parse(message);
+        if (!this.peers[messageJSON.sender.id]) return;
         if (messageJSON.type === 'ws-chunk') message = base64ToArrayBuffer(messageJSON.chunk);
         this.peers[messageJSON.sender.id]._onMessage(message);
     }
@@ -1123,12 +1220,28 @@ class PeersManager {
     }
 
     async _onFilesSelected(message) {
+        const recipients = this._roomRecipients();
+        if (!recipients.length) return;
         let files = mime.addMissingMimeTypesToFiles([...message.files]);
-        await this.peers[message.to].requestFileTransfer(files);
+        await Promise.all(recipients.map(peer => peer.requestFileTransfer(files)));
     }
 
     _onSendText(message) {
-        this.peers[message.to].sendText(message.text);
+        this._roomRecipients().forEach(peer => peer.sendText(message.text));
+    }
+
+    _roomRecipients() {
+        if (!this._roomId) {
+            Events.fire('notify-user', Localization.getTranslation('notifications.join-room-first'));
+            return [];
+        }
+        const recipients = Object.values(this.peers).filter(peer =>
+            peer._roomIds['public-id'] === this._roomId && this._connectedPeerIds.has(peer._peerId)
+        );
+        if (!recipients.length) {
+            Events.fire('notify-user', Localization.getTranslation('notifications.no-room-members'));
+        }
+        return recipients;
     }
 
     _onPeerLeft(message) {
@@ -1153,6 +1266,7 @@ class PeersManager {
     }
 
     _onPeerConnected(peerId) {
+        this._connectedPeerIds.add(peerId);
         this._notifyPeerDisplayNameChanged(peerId);
     }
 
@@ -1175,6 +1289,7 @@ class PeersManager {
     }
 
     _onPeerDisconnected(peerId) {
+        this._connectedPeerIds.delete(peerId);
         const peer = this.peers[peerId];
         delete this.peers[peerId];
         if (!peer || !peer._conn) return;

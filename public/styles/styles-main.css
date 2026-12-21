@@ -391,6 +391,17 @@ x-noscript {
     overscroll-behavior-x: none;
 }
 
+#room-controls {
+    z-index: 3;
+    gap: 12px;
+    margin: 20px;
+    padding: 18px;
+    text-align: center;
+}
+
+#room-controls .row {
+    gap: 12px;
+}
 
 /* Peers  */
 

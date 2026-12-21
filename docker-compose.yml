@@ -4,5 +4,7 @@ services:
     build: .
     container_name: pairdrop
     restart: unless-stopped
+    environment:
+      WS_FALLBACK: "true"
     ports:
       - "8122:3000"

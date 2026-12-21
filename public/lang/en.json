@@ -18,6 +18,10 @@
         "expand_title": "Expand header button row"
     },
     "instructions": {
+        "create-room": "Create room",
+        "join-room": "Join room",
+        "send-files-room": "Send files to room",
+        "send-text-room": "Send text to room",
         "no-peers_data-drop-bg": "Release to select recipient",
         "no-peers-title": "Send or receive files",
         "no-peers-subtitle": "Choose Send to pick files, or Receive to show your QR code and room code. When the devices connect, tap the recipient to transfer.",
@@ -130,6 +134,8 @@
         "faq_title": "Frequently asked questions"
     },
     "notifications": {
+        "join-room-first": "Create or join a room before sending.",
+        "no-room-members": "Wait for another device to join your room.",
         "display-name-changed-permanently": "Display name is changed permanently",
         "display-name-changed-temporarily": "Display name is changed for this session only",
         "display-name-random-again": "Display name is randomly generated again",

@@ -1,4 +1,4 @@
-const cacheVersion = 'v1.11.9';
+const cacheVersion = 'v1.11.11';
 const cacheTitle = `pairdrop-cache-${cacheVersion}`;
 const relativePathsToCache = [
     './',
@@ -172,6 +172,9 @@ self.addEventListener('fetch', function(event) {
 
     if (swOrigin !== requestOrigin) {
         // Do not handle requests from other origin
+        event.respondWith(fetch(event.request));
+    }
+    else if (event.request.url.startsWith(rootUrl + 'server/http')) {
         event.respondWith(fetch(event.request));
     }
     else if (event.request.method === "POST") {

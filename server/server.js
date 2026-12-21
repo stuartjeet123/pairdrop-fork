@@ -54,6 +54,12 @@ export default class PairDropServer {
             });
         });
 
+        this.app = app;
+        app.use('/server/http', (req, res, next) => {
+            if (this.signalingServer) return this.signalingServer.handleHttp(req, res, next);
+            res.sendStatus(404);
+        });
+
         app.use((req, res) => {
             res.redirect(301, '/');
         });
