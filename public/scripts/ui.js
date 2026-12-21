@@ -41,6 +41,9 @@ class PeersUI {
         Events.on('peer-disconnected', e => this._onPeerDisconnected(e.detail));
         Events.on('peers', e => this._onPeers(e.detail));
         Events.on('set-progress', e => this._onSetProgress(e.detail));
+        Events.on('transfer-retry-available', e => this._onTransferRetryAvailable(e.detail));
+        Events.on('transfer-retry-started', e => this._onTransferRetryCleared(e.detail.peerId));
+        Events.on('transfer-retry-expired', e => this._onTransferRetryCleared(e.detail.peerId));
 
         Events.on('drop', e => this._onDrop(e));
         Events.on('keydown', e => this._onKeyDown(e));
@@ -52,7 +55,10 @@ class PeersUI {
 
         Events.on('paste', e => this._onPaste(e));
         Events.on('activate-share-mode', e => this._activateShareMode(e.detail.files, e.detail.text));
-        Events.on('translation-loaded', _ => this._reloadShareMode());
+        Events.on('translation-loaded', _ => {
+            this._reloadShareMode();
+            Object.keys(this.peers).forEach(peerId => $(peerId)?.ui.updateTransferControlLabels());
+        });
         Events.on('room-type-removed', e => this._onRoomTypeRemoved(e.detail.peerId, e.detail.roomType));
         Events.on('room-active', e => this._onRoomActive(e.detail));
 
@@ -228,7 +234,15 @@ class PeersUI {
     _onSetProgress(progress) {
         const $peer = $(progress.peerId);
         if (!$peer) return;
-        $peer.ui.setProgress(progress.progress, progress.status)
+        $peer.ui.setProgress(progress.progress, progress.status, progress.file, progress.transferId)
+    }
+
+    _onTransferRetryAvailable({peerId, count}) {
+        $(peerId)?.ui.setRetryAvailable(count);
+    }
+
+    _onTransferRetryCleared(peerId) {
+        $(peerId)?.ui.setRetryAvailable(0);
     }
 
     _onDrop(e) {
@@ -537,6 +551,104 @@ class PeersUI {
     }
 }
 
+class TransferHistory {
+    constructor() {
+        this.$enabled = $('record-transfers');
+        this.$list = $('transfer-history-list');
+        this.$enabled.checked = localStorage.getItem('transfer_history_enabled') === 'true';
+        this.entries = this.$enabled.checked ? this._read() : [];
+        this._render();
+
+        this.$enabled.addEventListener('change', () => {
+            try {
+                if (this.$enabled.checked) {
+                    localStorage.setItem('transfer_history_enabled', 'true');
+                } else {
+                    if (!this._clear()) {
+                        this.$enabled.checked = true;
+                        return;
+                    }
+                    localStorage.removeItem('transfer_history_enabled');
+                }
+            } catch (error) {
+                this.$enabled.checked = !this.$enabled.checked;
+                this._storageError(error);
+            }
+        });
+        $('clear-transfer-history').addEventListener('click', () => this._clear());
+        Events.on('file-transfer-recorded', e => this._record(e.detail));
+        Events.on('translation-loaded', () => this._render());
+        Events.on('storage', e => {
+            if (e.key !== 'transfer_history' && e.key !== 'transfer_history_enabled') return;
+            this.$enabled.checked = localStorage.getItem('transfer_history_enabled') === 'true';
+            this.entries = this.$enabled.checked ? this._read() : [];
+            this._render();
+        });
+    }
+
+    _read() {
+        const saved = localStorage.getItem('transfer_history');
+        if (!saved) return [];
+        try {
+            const entries = JSON.parse(saved);
+            if (!Array.isArray(entries) || !entries.every(entry =>
+                typeof entry.name === 'string' && typeof entry.peer === 'string' &&
+                typeof entry.time === 'number' && ['sent', 'received'].includes(entry.direction))) {
+                throw new Error('Invalid transfer history');
+            }
+            return entries.slice(0, 25);
+        } catch (error) {
+            this._storageError(error);
+            return [];
+        }
+    }
+
+    _record({peerId, name, direction}) {
+        if (localStorage.getItem('transfer_history_enabled') !== 'true') return;
+        const peer = $(peerId);
+        const entry = {
+            time: Date.now(),
+            direction,
+            name,
+            peer: peer?.ui?._displayName() || Localization.getTranslation('footer.history-unknown-device')
+        };
+        const entries = [entry, ...this.entries].slice(0, 25);
+        try {
+            localStorage.setItem('transfer_history', JSON.stringify(entries));
+        } catch (error) {
+            this._storageError(error);
+            return;
+        }
+        this.entries = entries;
+        this._render();
+    }
+
+    _clear() {
+        try {
+            localStorage.removeItem('transfer_history');
+        } catch (error) {
+            this._storageError(error);
+            return false;
+        }
+        this.entries = [];
+        this._render();
+        return true;
+    }
+
+    _storageError(error) {
+        console.error('Transfer history storage failed:', error);
+        Events.fire('notify-user', Localization.getTranslation('footer.history-storage-error'));
+    }
+
+    _render() {
+        this.$list.replaceChildren(...this.entries.map(entry => {
+            const item = document.createElement('li');
+            item.textContent = `${new Date(entry.time).toLocaleString()} - ${Localization.getTranslation('footer.history-' + entry.direction)}: ${entry.name} (${entry.peer})`;
+            return item;
+        }));
+    }
+}
+
 class PeerUI {
 
     constructor(peer, connectionHash, shareMode) {
@@ -544,8 +656,7 @@ class PeerUI {
         this.$xPeers = $$('x-peers');
 
         this._peer = peer;
-        this._connectionHash =
-            `${connectionHash.substring(0, 4)} ${connectionHash.substring(4, 8)} ${connectionHash.substring(8, 12)} ${connectionHash.substring(12, 16)}`;
+        this._connectionHash = connectionHash.match(/.{1,8}/g)?.join(' ') || '';
 
         // This is needed if the ShareMode is started BEFORE the PeerUI is drawn.
         this._shareMode = shareMode;
@@ -592,7 +703,13 @@ class PeerUI {
                     <div class="device-name font-body2"></div>
                     <div class="status font-body2"></div>
                 </div>
-            </label>`;
+            </label>
+            <button type="button" class="retry-transfer-btn btn btn-small" hidden></button>
+            <div class="transfer-control-buttons" hidden>
+                <button type="button" class="pause-transfer-btn btn btn-small">${Localization.getTranslation("peer-ui.pause-transfer")}</button>
+                <button type="button" class="resume-transfer-btn btn btn-small" hidden>${Localization.getTranslation("peer-ui.resume-transfer")}</button>
+                <button type="button" class="cancel-transfer-btn btn btn-small">${Localization.getTranslation("peer-ui.cancel-transfer")}</button>
+            </div>`;
 
         this.$el.querySelector('svg use').setAttribute('xlink:href', this._icon());
         this.$el.querySelector('.name').textContent = this._displayName();
@@ -600,6 +717,24 @@ class PeerUI {
 
         this.$label = this.$el.querySelector('label');
         this.$input = this.$el.querySelector('input');
+        this.$retryButton = this.$el.querySelector('.retry-transfer-btn');
+        this.$retryButton.addEventListener('pointerdown', e => e.stopPropagation());
+        this.$retryButton.addEventListener('click', e => {
+            e.stopPropagation();
+            Events.fire('retry-transfer-to-peer', {peerId: this._peer.id});
+        });
+        this.$transferControls = this.$el.querySelector('.transfer-control-buttons');
+        this.$pauseButton = this.$el.querySelector('.pause-transfer-btn');
+        this.$resumeButton = this.$el.querySelector('.resume-transfer-btn');
+        this.$cancelButton = this.$el.querySelector('.cancel-transfer-btn');
+        for (const button of [this.$pauseButton, this.$resumeButton, this.$cancelButton]) {
+            button.addEventListener('pointerdown', e => e.stopPropagation());
+            button.addEventListener('click', e => e.stopPropagation());
+        }
+        this.$pauseButton.addEventListener('click', _ => this._sendTransferControl('pause'));
+        this.$resumeButton.addEventListener('click', _ => this._sendTransferControl('resume'));
+        this.$cancelButton.addEventListener('click', _ => this._sendTransferControl('cancel'));
+        this.updateTransferControlLabels();
     }
 
     addTypesToClassList() {
@@ -783,27 +918,37 @@ class PeerUI {
         $input.files = null; // reset input
     }
 
-    setProgress(progress, status) {
+    setProgress(progress, status, file, transferId) {
         const $progress = this.$el.querySelector('.progress');
+        const activeTransferId = transferId || this.$transferId;
+        const transferActive = !!activeTransferId
+            && (status === 'paused' || (status === 'transfer' && progress < 1));
+        this.$transferControls.hidden = !transferActive;
+        this.$pauseButton.hidden = status !== 'transfer' || !transferActive;
+        this.$resumeButton.hidden = status !== 'paused';
+        this.$transferId = transferActive ? activeTransferId : null;
         if (0.5 < progress && progress < 1) {
             $progress.classList.add('over50');
         }
         else {
             $progress.classList.remove('over50');
         }
-        if (progress < 1) {
+        if (progress < 1 || status === 'paused') {
+            const statusName = {
+                "prepare": Localization.getTranslation("peer-ui.preparing"),
+                "transfer": Localization.getTranslation("peer-ui.transferring"),
+                "paused": Localization.getTranslation("peer-ui.paused"),
+                "process": Localization.getTranslation("peer-ui.processing"),
+                "wait": Localization.getTranslation("peer-ui.waiting")
+            }[status];
             if (status !== this.currentStatus) {
-                let statusName = {
-                    "prepare": Localization.getTranslation("peer-ui.preparing"),
-                    "transfer": Localization.getTranslation("peer-ui.transferring"),
-                    "process": Localization.getTranslation("peer-ui.processing"),
-                    "wait": Localization.getTranslation("peer-ui.waiting")
-                }[status];
-
                 this.$el.setAttribute('status', status);
-                this.$el.querySelector('.status').innerText = statusName;
                 this.currentStatus = status;
             }
+            const fileStatus = (status === 'transfer' || status === 'paused') && file
+                ? ` ${file.index}/${file.count}: ${file.name}`
+                : '';
+            this.$el.querySelector('.status').textContent = statusName + fileStatus;
         }
         else {
             this.$el.removeAttribute('status');
@@ -813,6 +958,28 @@ class PeerUI {
         }
         const degrees = `rotate(${360 * progress}deg)`;
         $progress.style.setProperty('--progress', degrees);
+    }
+
+    setRetryAvailable(count) {
+        this.$retryButton.hidden = !count;
+        if (count) {
+            this.$retryButton.textContent = Localization.getTranslation('peer-ui.retry-transfer', null, {count});
+        }
+    }
+
+    updateTransferControlLabels() {
+        this.$pauseButton.textContent = Localization.getTranslation("peer-ui.pause-transfer");
+        this.$resumeButton.textContent = Localization.getTranslation("peer-ui.resume-transfer");
+        this.$cancelButton.textContent = Localization.getTranslation("peer-ui.cancel-transfer");
+    }
+
+    _sendTransferControl(action) {
+        if (!this.$transferId) return;
+        Events.fire('transfer-control-to-peer', {
+            peerId: this._peer.id,
+            action,
+            transferId: this.$transferId
+        });
     }
 
     _onDrop(e) {
@@ -1485,6 +1652,14 @@ class PairDeviceDialog extends Dialog {
         this.$form = this.$el.querySelector('form');
         this.$closeBtn = this.$el.querySelector('[close]')
         this.$pairSubmitBtn = this.$el.querySelector('button[type="submit"]');
+        this.$pairingInstructions = this.$el.querySelector('.pairing-instructions');
+        this.$pairingDivider = this.$el.querySelector('.pairing-divider');
+        this.$pairingKeyEntry = this.$el.querySelector('.pairing-key-entry');
+        this.$pairVerification = this.$el.querySelector('.pair-verification');
+        this.$pairVerificationCode = this.$el.querySelector('.pair-verification-code');
+        this.$pairVerificationUnavailable = this.$el.querySelector('.pair-verification-unavailable');
+        this.$pairVerificationConfirm = this.$el.querySelector('.pair-verification-confirm');
+        this.$pairVerificationSkip = this.$el.querySelector('.pair-verification-skip');
 
         this.inputKeyContainer = new InputKeyContainer(
             this.$el.querySelector('.input-key-container'),
@@ -1497,11 +1672,17 @@ class PairDeviceDialog extends Dialog {
         this.$pairDeviceHeaderBtn.addEventListener('click', _ => this._pairDeviceInitiate());
         this.$form.addEventListener('submit', e => this._onSubmit(e));
         this.$closeBtn.addEventListener('click', _ => this._close());
+        this.$pairVerificationConfirm.addEventListener('click', _ => this._confirmPairing(true));
+        this.$pairVerificationSkip.addEventListener('click', _ => this._confirmPairing(false));
 
         Events.on('keydown', e => this._onKeyDown(e));
-        Events.on('ws-disconnected', _ => this.hide());
+        Events.on('ws-disconnected', _ => {
+            if (this.pendingPair || this.pairPeer.roomSecret || this.roomSecret) this._pairDeviceCancel();
+            else this.hide();
+        });
         Events.on('pair-device-initiated', e => this._onPairDeviceInitiated(e.detail));
         Events.on('pair-device-joined', e => this._onPairDeviceJoined(e.detail.peerId, e.detail.roomSecret));
+        Events.on('peer-connected', e => this._onPeerConnected(e.detail));
         Events.on('peers', e => this._onPeers(e.detail));
         Events.on('peer-joined', e => this._onPeerJoined(e.detail));
         Events.on('pair-device-join-key-invalid', _ => this._onPublicRoomJoinKeyInvalid());
@@ -1512,6 +1693,8 @@ class PairDeviceDialog extends Dialog {
         this.$qrCode.addEventListener('click', _ => this._copyPairUrl());
 
         this.pairPeer = {};
+        this.connectionHashes = {};
+        this.pendingPair = null;
     }
 
     _onKeyDown(e) {
@@ -1611,6 +1794,12 @@ class PairDeviceDialog extends Dialog {
             "peerId": peerId,
             "roomSecret": roomSecret
         };
+        this.show();
+    }
+
+    _onPeerConnected({peerId, connectionHash}) {
+        this.connectionHashes[peerId] = connectionHash;
+        if (this.pendingPair?.peerId === peerId) this._showPairingVerification();
     }
 
     _onPeers(message) {
@@ -1624,7 +1813,7 @@ class PairDeviceDialog extends Dialog {
     }
 
     _evaluateJoinedPeer(peerId, roomType, roomId) {
-        const noPairPeerSaved = !Object.keys(this.pairPeer);
+        const noPairPeerSaved = !this.pairPeer.peerId;
 
         if (!peerId || !roomType || !roomId || noPairPeerSaved) return;
 
@@ -1647,10 +1836,35 @@ class PairDeviceDialog extends Dialog {
             deviceName = $peer.ui._peer.name.deviceName;
         }
 
+        this.pendingPair = {peerId, roomSecret, displayName, deviceName};
+        this._showPairingVerification();
+    }
+
+    _showPairingVerification() {
+        const connectionHash = this.connectionHashes[this.pendingPair.peerId] || '';
+        this.$pairingInstructions.hidden = true;
+        this.$pairingDivider.hidden = true;
+        this.$pairingKeyEntry.hidden = true;
+        this.$pairSubmitBtn.hidden = true;
+        this.$pairVerification.hidden = false;
+        this.$pairVerificationCode.textContent = connectionHash.match(/.{1,8}/g)?.join(' ') || '';
+        this.$pairVerificationUnavailable.hidden = !!connectionHash;
+        this.$pairVerificationConfirm.hidden = !connectionHash;
+        this.$pairVerificationSkip.hidden = false;
+    }
+
+    _confirmPairing(verified) {
+        if (!this.pendingPair || (verified && !this.connectionHashes[this.pendingPair.peerId])) return;
+
+        const {roomSecret, displayName, deviceName} = this.pendingPair;
+
         PersistentStorage
             .addRoomSecret(roomSecret, displayName, deviceName)
             .then(_ => {
-                Events.fire('notify-user', Localization.getTranslation("notifications.pairing-success"));
+                const notification = verified
+                    ? "notifications.pairing-success"
+                    : "dialogs.verify-pairing-skipped";
+                Events.fire('notify-user', Localization.getTranslation(notification));
                 this._evaluateNumberRoomSecrets();
             })
             .finally(() => {
@@ -1672,6 +1886,8 @@ class PairDeviceDialog extends Dialog {
     }
 
     _pairDeviceCancel() {
+        const roomSecret = this.pendingPair?.roomSecret || this.pairPeer.roomSecret;
+        if (roomSecret) Events.fire('room-secrets-deleted', [roomSecret]);
         this.hide();
         this._cleanUp();
         Events.fire('pair-device-cancel');
@@ -1686,9 +1902,24 @@ class PairDeviceDialog extends Dialog {
         this.pairKey = null;
         this.inputKeyContainer._cleanUp();
         this.pairPeer = {};
+        this.pendingPair = null;
+        this.connectionHashes = {};
+        this.$pairingInstructions.hidden = false;
+        this.$pairingDivider.hidden = false;
+        this.$pairingKeyEntry.hidden = false;
+        this.$pairSubmitBtn.hidden = false;
+        this.$pairVerification.hidden = true;
+        this.$pairVerificationCode.textContent = '';
+        this.$pairVerificationUnavailable.hidden = true;
+        this.$pairVerificationConfirm.hidden = true;
+        this.$pairVerificationSkip.hidden = true;
     }
 
     _onSecretRoomDeleted(roomSecret) {
+        if (this.pendingPair?.roomSecret === roomSecret || this.pairPeer.roomSecret === roomSecret) {
+            this.hide();
+            this._cleanUp();
+        }
         PersistentStorage
             .deleteRoomSecret(roomSecret)
             .then(_ => {
@@ -1738,6 +1969,7 @@ class EditPairedDevicesDialog extends Dialog {
         const pairedDeviceRemovedString = Localization.getTranslation("dialogs.paired-device-removed");
         const unpairString = Localization.getTranslation("dialogs.unpair").toUpperCase();
         const autoAcceptString = Localization.getTranslation("dialogs.auto-accept").toLowerCase();
+        const shareClipboardString = Localization.getTranslation("dialogs.share-clipboard");
         const roomSecretsEntries = await PersistentStorage.getAllRoomSecretEntries();
 
         roomSecretsEntries
@@ -1767,7 +1999,8 @@ class EditPairedDevicesDialog extends Dialog {
                                 <div class="slider round"></div>
                             </label>
                         </div>
-                        <button class="btn grow" type="button">${unpairString}</button>
+                        <button class="share-clipboard-btn btn grow" type="button">${shareClipboardString}</button>
+                        <button class="unpair-btn btn grow" type="button">${unpairString}</button>
                     </div>`
 
                 $pairedDevice
@@ -1784,7 +2017,24 @@ class EditPairedDevicesDialog extends Dialog {
                     });
 
                 $pairedDevice
-                    .querySelector('button')
+                    .querySelector('.share-clipboard-btn')
+                    .addEventListener('click', async () => {
+                        try {
+                            if (!navigator.clipboard?.readText) throw new Error('Clipboard reading is not available');
+                            const text = await navigator.clipboard.readText();
+                            if (!text) {
+                                Events.fire('notify-user', Localization.getTranslation("notifications.clipboard-empty"));
+                                return;
+                            }
+                            Events.fire('send-clipboard-to-peer', {roomSecret: roomSecretsEntry.secret, text: text});
+                        } catch (error) {
+                            console.error('Could not read clipboard for paired-device sharing:', error);
+                            Events.fire('notify-user', Localization.getTranslation("notifications.clipboard-read-error"));
+                        }
+                    });
+
+                $pairedDevice
+                    .querySelector('.unpair-btn')
                     .addEventListener('click', e => {
                         PersistentStorage
                             .deleteRoomSecret(roomSecretsEntry.secret)

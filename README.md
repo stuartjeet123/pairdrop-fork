@@ -29,6 +29,12 @@ File sharing on your local network that works on all platforms.
   - Join temporary public rooms to transfer files easily over the Internet.
 - Web-app 
   - Works on all devices with a modern web-browser.
+- File-level transfer progress shows the current filename and position in a batch.
+- If a connection drops during a transfer, PairDrop resumes the current file at the receiver's confirmed byte offset and continues queued files without resending completed files. If receiver state is unavailable (for example after a reload), the whole batch restarts to avoid losing files buffered by the receiver. Resume data remains in memory for up to 10 minutes; a manual retry is also available for interrupted and queued files.
+- Active transfers can be paused at the next chunk boundary, resumed, or cancelled from the device card. Cancelling discards incomplete receiver-side data for that batch.
+- Permanent pairing shows both devices the same SHA-256 code derived from their WebRTC DTLS fingerprints. Confirm only after comparing codes; pairing over a relayed connection has no verifiable code and requires explicitly choosing to pair without verification.
+- Paired-device settings include an explicit clipboard-text share action. The sender must click to read and send text, and the recipient must still choose to copy it; PairDrop does not poll or overwrite the clipboard.
+- Optional transfer history stores the last 25 successful file transfers on this device only (filenames, device names, direction, and time; never file contents). It is off by default and can be cleared or disabled in the footer.
  
 Send a file from your phone to your laptop?
 <br>Share photos in original quality with friends using Android and iOS?

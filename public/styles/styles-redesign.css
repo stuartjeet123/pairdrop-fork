@@ -632,9 +632,23 @@ x-instructions {
 #center x-peer .device-descriptor .device-name,
 #center x-peer .device-descriptor .status {
     max-width: 100%;
+    overflow-wrap: anywhere;
     color: color-mix(in srgb, rgb(var(--text-color)) 59%, transparent);
     font-size: 10px;
     line-height: 1.35;
+}
+
+#center x-peer .transfer-control-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+#center x-peer .transfer-control-buttons .btn {
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 10px;
 }
 
 #center x-peer .highlight-wrapper {
@@ -792,6 +806,22 @@ footer .logo {
 footer > .column {
     align-items: flex-start;
     gap: 6px;
+}
+
+#transfer-history {
+    max-width: min(80vw, 600px);
+    font-size: 12px;
+}
+
+#transfer-history summary {
+    cursor: pointer;
+}
+
+#transfer-history-list {
+    max-height: 120px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding-inline-start: 20px;
 }
 
 .known-as-wrapper {
@@ -1069,6 +1099,19 @@ x-dialog .hr-note > div > span {
 #pair-device-dialog x-paper,
 #edit-paired-devices-dialog x-paper {
     --accent-color: var(--paired-device-color);
+}
+
+#pair-device-dialog .pair-verification {
+    gap: 12px;
+}
+
+#pair-device-dialog .pair-verification-code {
+    max-width: 100%;
+    color: rgb(var(--text-color));
+    font-size: clamp(13px, 3.2vw, 18px);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    overflow-wrap: anywhere;
 }
 
 #language-select-dialog x-paper {

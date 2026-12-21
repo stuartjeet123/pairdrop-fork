@@ -230,13 +230,22 @@
                     <span class="badge badge-room-public-id pointer" data-i18n-key="footer.public-room-devices" data-i18n-attrs="title" hidden>in room IAIAI</span>
                 </div>
             </div>
+            <details id="transfer-history">
+                <summary data-i18n-key="footer.transfer-history" data-i18n-attrs="text"></summary>
+                <label>
+                    <input type="checkbox" id="record-transfers">
+                    <span data-i18n-key="footer.record-transfers" data-i18n-attrs="text"></span>
+                </label>
+                <button type="button" id="clear-transfer-history" data-i18n-key="footer.clear-history" data-i18n-attrs="text"></button>
+                <ol id="transfer-history-list"></ol>
+            </details>
         </div>
     </footer>
     <!-- Language Select Dialog -->
     <x-dialog id="language-select-dialog">
         <x-background class="full center">
             <x-paper shadow="2">
-                <div class="row center p-2">
+                <div class="row center p-2 pairing-instructions">
                     <h2 class="dialog-title" data-i18n-key="dialogs.language-selector-title" data-i18n-attrs="text"></h2>
                 </div>
                 <!-- Language buttons sorted by language code -->
@@ -492,7 +501,7 @@
                     <div class="row center p-2">
                         <h2 class="dialog-title" data-i18n-key="dialogs.pair-devices-title" data-i18n-attrs="text"></h2>
                     </div>
-                    <div class="row center p-2">
+                    <div class="row center p-2 pairing-instructions">
                         <div class="column">
                             <div class="center key-qr-code pointer" data-i18n-key="dialogs.pair-devices-qr-code" data-i18n-attrs="title"></div>
                             <h1 class="center key" dir="ltr">000 000</h1>
@@ -502,13 +511,13 @@
                             </p>
                         </div>
                     </div>
-                    <div class="hr-note">
+                    <div class="hr-note pairing-divider">
                         <hr>
                         <div>
                             <span data-i18n-key="dialogs.hr-or" data-i18n-attrs="text"></span>
                         </div>
                     </div>
-                    <div class="row center p-2">
+                    <div class="row center p-2 pairing-key-entry">
                         <div class="column fw">
                             <div class="input-key-container six-chars" dir="ltr">
                                 <input type="tel" class="textarea center" aria-label="pair-key-char-1" maxlength="1" autocorrect="off" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus contenteditable placeholder disabled>
@@ -521,8 +530,15 @@
                             <p class="font-subheading center text-center" data-i18n-key="dialogs.enter-key-from-another-device" data-i18n-attrs="text"></p>
                         </div>
                     </div>
+                    <div class="column center p-2 text-center pair-verification" hidden>
+                        <p data-i18n-key="dialogs.verify-pairing-instructions" data-i18n-attrs="text"></p>
+                        <code class="pair-verification-code" dir="ltr"></code>
+                        <p class="pair-verification-unavailable" data-i18n-key="dialogs.verify-pairing-unavailable" data-i18n-attrs="text" hidden></p>
+                    </div>
                     <div class="btn-row row-reverse wrap">
                         <button class="btn btn-rounded btn-grey" type="submit" data-i18n-key="dialogs.pair" data-i18n-attrs="text" disabled></button>
+                        <button class="btn btn-rounded btn-grey pair-verification-confirm" type="button" data-i18n-key="dialogs.verify-pairing-confirm" data-i18n-attrs="text" hidden></button>
+                        <button class="btn btn-rounded btn-grey pair-verification-skip" type="button" data-i18n-key="dialogs.verify-pairing-skip" data-i18n-attrs="text" hidden></button>
                         <button class="btn btn-rounded btn-grey" type="button" data-i18n-key="dialogs.cancel" data-i18n-attrs="text" close></button>
                     </div>
                 </x-paper>

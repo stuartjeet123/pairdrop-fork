@@ -167,6 +167,7 @@ class PairDrop {
     async hydrate() {
         this.aboutUI = new AboutUI();
         this.peersUI = new PeersUI();
+        this.transferHistory = new TransferHistory();
         this.languageSelectDialog = new LanguageSelectDialog();
         this.receiveFileDialog = new ReceiveFileDialog();
         this.receiveRequestDialog = new ReceiveRequestDialog();

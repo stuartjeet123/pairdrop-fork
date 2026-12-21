@@ -193,6 +193,9 @@ class ServerConnection {
             case 'partition-received':
             case 'progress':
             case 'files-transfer-response':
+            case 'resume-transfer':
+            case 'resume-transfer-response':
+            case 'transfer-control':
             case 'file-transfer-complete':
             case 'message-transfer-complete':
             case 'text':
@@ -519,7 +522,7 @@ class Peer {
             : false;
     }
 
-    async requestFileTransfer(files) {
+    async requestFileTransfer(files, transferId = `${Date.now()}-${Math.random().toString(36).slice(2)}`, paused = false) {
         let header = [];
         let totalSize = 0;
         let imagesOnly = true
@@ -548,8 +551,12 @@ class Peer {
         Events.fire('set-progress', {peerId: this._peerId, progress: 1, status: 'prepare'})
 
         this._filesRequested = files;
+        this._transferFiles = [...files];
+        this._pendingTransferId = transferId;
+        this._pauseRequested = paused;
 
         this.sendJSON({type: 'request',
+            transferId: transferId,
             header: header,
             totalSize: totalSize,
             imagesOnly: imagesOnly,
@@ -559,6 +566,10 @@ class Peer {
     }
 
     async sendFiles() {
+        this._fileCount = this._filesRequested.length;
+        this._fileIndex = 0;
+        this._transferId = this._pendingTransferId;
+        this._pendingTransferId = null;
         for (let i=0; i<this._filesRequested.length; i++) {
             this._filesQueue.push(this._filesRequested[i]);
         }
@@ -573,29 +584,51 @@ class Peer {
         this._sendFile(file);
     }
 
-    async _sendFile(file) {
+    async _sendFile(file, offset = 0, isResume = false) {
+        this._currentFile = file;
+        if (!isResume) this._fileIndex++;
+        this._transferProgress = 0;
+        Events.fire('set-progress', {peerId: this._peerId, progress: 0,
+            status: this._pauseRequested ? 'paused' : 'transfer',
+            file: {name: file.name, index: this._fileIndex, count: this._fileCount},
+            transferId: this._transferId});
         this.sendJSON({
             type: 'header',
             size: file.size,
             name: file.name,
-            mime: file.type
+            mime: file.type,
+            transferId: this._transferId,
+            resume: isResume,
+            resumeOffset: offset
         });
         this._chunker = new FileChunker(file,
             chunk => this._send(chunk),
-            offset => this._onPartitionEnd(offset));
-        this._chunker.nextPartition();
+            partitionOffset => this._onPartitionEnd(partitionOffset),
+            offset);
+        if (this._pauseRequested) {
+            this.sendJSON({type: 'transfer-control', action: 'pause', transferId: this._transferId});
+        } else {
+            this._chunker.nextPartition();
+        }
     }
 
     _onPartitionEnd(offset) {
-        this.sendJSON({ type: 'partition', offset: offset });
+        this._awaitingPartitionAck = true;
+        this.sendJSON({type: 'partition', offset, transferId: this._transferId});
     }
 
-    _onReceivedPartitionEnd(offset) {
-        this.sendJSON({ type: 'partition-received', offset: offset });
+    _onReceivedPartitionEnd(message) {
+        this.sendJSON({type: 'partition-received', offset: message.offset, transferId: message.transferId});
+    }
+
+    _onPartitionReceived(message) {
+        if (message.transferId && message.transferId !== this._transferId) return;
+        this._awaitingPartitionAck = false;
+        this._sendNextPartition();
     }
 
     _sendNextPartition() {
-        if (!this._chunker || this._chunker.isFileEnd()) return;
+        if (this._pauseRequested || !this._chunker || this._chunker.isFileEnd()) return;
         this._chunker.nextPartition();
     }
 
@@ -614,6 +647,15 @@ class Peer {
             case 'request':
                 this._onFilesTransferRequest(messageJSON);
                 break;
+            case 'resume-transfer':
+                this._onResumeTransfer(messageJSON);
+                break;
+            case 'resume-transfer-response':
+                this._onResumeTransferResponse(messageJSON);
+                break;
+            case 'transfer-control':
+                this._onTransferControl(messageJSON);
+                break;
             case 'header':
                 this._onFileHeader(messageJSON);
                 break;
@@ -621,7 +663,7 @@ class Peer {
                 this._onReceivedPartitionEnd(messageJSON);
                 break;
             case 'partition-received':
-                this._sendNextPartition();
+                this._onPartitionReceived(messageJSON);
                 break;
             case 'progress':
                 this._onDownloadProgress(messageJSON.progress);
@@ -677,20 +719,191 @@ class Peer {
         if (accepted) {
             this._requestAccepted = this._requestPending;
             this._totalBytesReceived = 0;
+            this._receivedFileCount = this._requestAccepted.header.length;
             this._busy = true;
             this._filesReceived = [];
+            this._lastCompletedTransferId = null;
+            this._lastCompletedFileCount = 0;
+            this._resumeStateRole = null;
+            this._pauseRequested = false;
         }
         this._requestPending = null;
     }
 
     _onFileHeader(header) {
         if (this._requestAccepted && this._requestAccepted.header.length) {
+            Events.fire('set-progress', {peerId: this._peerId, progress: 0, status: 'transfer',
+                file: {name: header.name, index: this._receivedFileCount - this._requestAccepted.header.length + 1,
+                    count: this._receivedFileCount}, transferId: this._requestAccepted.transferId});
             this._lastProgress = 0;
-            this._digester = new FileDigester({size: header.size, name: header.name, mime: header.mime},
-                this._requestAccepted.totalSize,
-                this._totalBytesReceived,
-                fileBlob => this._onFileReceived(fileBlob)
-            );
+            const requestedHeader = this._requestAccepted.header[0];
+            if (header.resume) {
+                if (header.transferId !== this._requestAccepted.transferId
+                    || header.size !== requestedHeader.size
+                    || header.name !== requestedHeader.name
+                    || (this._digester && header.resumeOffset !== this._digester._bytesReceived)
+                    || (!this._digester && header.resumeOffset !== 0)) {
+                    this._abortTransfer();
+                }
+                if (!this._digester) this._createFileDigester(header);
+            } else {
+                if (header.size !== requestedHeader.size || header.name !== requestedHeader.name) {
+                    this._abortTransfer();
+                }
+                this._createFileDigester(header);
+            }
+        }
+    }
+
+    _createFileDigester(header) {
+        this._digester = new FileDigester({size: header.size, name: header.name, mime: header.mime},
+            this._requestAccepted.totalSize,
+            this._totalBytesReceived,
+            fileBlob => this._onFileReceived(fileBlob)
+        );
+    }
+
+    _onResumeTransfer(message) {
+        let accepted = false;
+        let offset = 0;
+        let completedCount = 0;
+        if (this._requestAccepted?.transferId === message.transferId
+            && this._requestAccepted.header[0]?.name === message.name
+            && this._requestAccepted.header[0]?.size === message.size) {
+            accepted = true;
+            offset = this._digester?._bytesReceived || 0;
+            completedCount = this._receivedFileCount - this._requestAccepted.header.length;
+        } else if (this._lastCompletedTransferId === message.transferId) {
+            accepted = true;
+            completedCount = this._lastCompletedFileCount;
+        }
+        if (accepted) this._pauseRequested = this._pauseRequested || !!message.paused;
+        this._resumeStateRole = null;
+        if (!accepted && this._requestAccepted?.transferId === message.transferId) {
+            this._requestAccepted = null;
+            this._digester = null;
+            this._filesReceived = [];
+            this._busy = false;
+        }
+        this.sendJSON({type: 'resume-transfer-response', transferId: message.transferId,
+            accepted, offset, completedCount, paused: !!this._pauseRequested});
+    }
+
+    _onResumeTransferResponse(message) {
+        if (!this._resumeAwaiting || message.transferId !== this._transferId) return;
+        clearTimeout(this._resumeTimer);
+        this._resumeTimer = null;
+        this._resumeAwaiting = false;
+        this._resumeStateRole = null;
+        this._pauseRequested = this._pauseRequested || !!message.paused;
+        const currentFile = this._currentFile;
+        if (message.accepted
+            && Number.isInteger(message.completedCount)
+            && message.completedCount === this._fileIndex) {
+            this._onFileTransferCompleted();
+            return;
+        }
+        if (message.accepted
+            && currentFile
+            && message.completedCount === this._fileIndex - 1
+            && Number.isInteger(message.offset)
+            && message.offset >= 0
+            && (message.offset < currentFile.size || currentFile.size === 0)) {
+            this._sendFile(currentFile, message.offset, true);
+            return;
+        }
+        const files = this._transferFiles || [...(currentFile ? [currentFile] : []), ...this._filesQueue];
+        this._currentFile = null;
+        this._chunker = null;
+        this._filesQueue = [];
+        this._busy = false;
+        if (!files.length) return;
+        this.requestFileTransfer(files, undefined, this._pauseRequested).catch(error => {
+            console.error('Could not restart interrupted file transfer:', error);
+            Events.fire('notify-user', Localization.getTranslation('notifications.retry-transfer-error'));
+        });
+    }
+
+    hasResumeState() {
+        return !!this._resumeStateRole;
+    }
+
+    resumeTransfer() {
+        if (this._resumeStateRole !== 'sender' || !this._currentFile) return false;
+        this._resumeAwaiting = true;
+        this.sendJSON({type: 'resume-transfer', transferId: this._transferId,
+            name: this._currentFile.name, size: this._currentFile.size, paused: !!this._pauseRequested});
+        this._resumeTimer = setTimeout(() => {
+            if (this._resumeAwaiting) {
+                this._onResumeTransferResponse({type: 'resume-transfer-response',
+                    transferId: this._transferId, accepted: false});
+            }
+        }, 5000);
+        return true;
+    }
+
+    _getResumeState() {
+        if (this._currentFile && this._transferId) {
+            return {
+                role: 'sender',
+                transferId: this._transferId,
+                currentFile: this._currentFile,
+                filesQueue: [...this._filesQueue],
+                transferFiles: [...(this._transferFiles || [])],
+                fileIndex: this._fileIndex,
+                fileCount: this._fileCount,
+                paused: !!this._pauseRequested
+            };
+        }
+        if (this._requestAccepted?.transferId) {
+            return {
+                role: 'receiver',
+                requestAccepted: this._requestAccepted,
+                digester: this._digester,
+                totalBytesReceived: this._totalBytesReceived,
+                receivedFileCount: this._receivedFileCount,
+                filesReceived: [...this._filesReceived],
+                lastCompletedTransferId: this._lastCompletedTransferId,
+                lastCompletedFileCount: this._lastCompletedFileCount,
+                paused: !!this._pauseRequested
+            };
+        }
+        if (this._lastCompletedTransferId) {
+            return {
+                role: 'receiver-completed',
+                transferId: this._lastCompletedTransferId,
+                completedFileCount: this._lastCompletedFileCount,
+                paused: !!this._pauseRequested
+            };
+        }
+        return null;
+    }
+
+    _restoreResumeState(state) {
+        this._resumeStateRole = state.role;
+        this._busy = state.role === 'sender' || state.role === 'receiver';
+        if (state.role === 'sender') {
+            this._transferId = state.transferId;
+            this._currentFile = state.currentFile;
+            this._filesQueue = [...state.filesQueue];
+            this._transferFiles = [...state.transferFiles];
+            this._fileIndex = state.fileIndex;
+            this._fileCount = state.fileCount;
+            this._pauseRequested = state.paused;
+        } else if (state.role === 'receiver') {
+            this._requestAccepted = state.requestAccepted;
+            this._digester = state.digester;
+            this._totalBytesReceived = state.totalBytesReceived;
+            this._receivedFileCount = state.receivedFileCount;
+            this._filesReceived = [...state.filesReceived];
+            this._lastCompletedTransferId = state.lastCompletedTransferId;
+            this._lastCompletedFileCount = state.lastCompletedFileCount;
+            this._pauseRequested = state.paused;
+            if (this._digester) this._digester._callback = fileBlob => this._onFileReceived(fileBlob);
+        } else if (state.role === 'receiver-completed') {
+            this._lastCompletedTransferId = state.transferId;
+            this._lastCompletedFileCount = state.completedFileCount;
+            this._pauseRequested = state.paused;
         }
     }
 
@@ -700,11 +913,14 @@ class Peer {
         this._filesReceived = [];
         this._requestAccepted = null;
         this._digester = null;
+        this._lastCompletedTransferId = null;
+        this._lastCompletedFileCount = 0;
+        this._transferId = null;
         throw new Error("Received files differ from requested files. Abort!");
     }
 
     _onChunkReceived(chunk) {
-        if(!this._digester || !(chunk.byteLength || chunk.size)) return;
+        if(!this._digester || (!(chunk.byteLength || chunk.size) && this._digester._size !== 0)) return;
 
         this._digester.unchunk(chunk);
         const progress = this._digester.progress;
@@ -722,20 +938,105 @@ class Peer {
     }
 
     _onDownloadProgress(progress) {
-        Events.fire('set-progress', {peerId: this._peerId, progress: progress, status: 'transfer'});
+        if (!this._currentFile && !this._digester && !this._requestAccepted) return;
+        this._transferProgress = progress;
+        const file = this._currentFile
+            ? {name: this._currentFile.name, index: this._fileIndex, count: this._fileCount}
+            : this._digester && this._requestAccepted
+                ? {name: this._digester._name, index: this._receivedFileCount - this._requestAccepted.header.length + 1,
+                    count: this._receivedFileCount}
+                : null;
+        Events.fire('set-progress', {peerId: this._peerId, progress, status: 'transfer', file,
+            transferId: this._activeTransferId()});
+    }
+
+    _activeTransferId() {
+        return this._transferId || this._requestAccepted?.transferId;
+    }
+
+    requestTransferControl(action, transferId) {
+        if (!['pause', 'resume', 'cancel'].includes(action) || transferId !== this._activeTransferId()) return false;
+        this.sendJSON({type: 'transfer-control', action, transferId});
+        this._applyTransferControl(action);
+        return true;
+    }
+
+    _onTransferControl(message) {
+        if (message.transferId !== this._activeTransferId()) return;
+        this._applyTransferControl(message.action);
+    }
+
+    _applyTransferControl(action) {
+        if (action === 'pause') {
+            this._pauseRequested = true;
+            this._emitTransferStatus('paused');
+        } else if (action === 'resume') {
+            this._pauseRequested = false;
+            if (this._currentFile && !this._awaitingPartitionAck) this._sendNextPartition();
+            else if (!this._currentFile && this._filesQueue?.length) this._dequeueFile();
+            this._emitTransferStatus('transfer');
+        } else if (action === 'cancel') {
+            this._cancelActiveTransfer();
+        }
+    }
+
+    _emitTransferStatus(status) {
+        const file = this._currentFile
+            ? {name: this._currentFile.name, index: this._fileIndex, count: this._fileCount}
+            : this._requestAccepted?.header[0]
+                ? {name: this._requestAccepted.header[0].name,
+                    index: this._receivedFileCount - this._requestAccepted.header.length + 1,
+                    count: this._receivedFileCount}
+                : this._filesQueue?.[0]
+                    ? {name: this._filesQueue[0].name, index: this._fileIndex + 1, count: this._fileCount}
+                    : null;
+        Events.fire('set-progress', {peerId: this._peerId, progress: this._transferProgress || 0,
+            status, file, transferId: this._activeTransferId()});
+    }
+
+    _cancelActiveTransfer() {
+        if (this._resumeTimer) clearTimeout(this._resumeTimer);
+        this._resumeTimer = null;
+        this._resumeAwaiting = false;
+        this._resumeStateRole = null;
+        if (this._chunker) this._chunker.cancel();
+        this._chunker = null;
+        this._currentFile = null;
+        this._filesQueue = [];
+        this._filesRequested = null;
+        this._transferFiles = null;
+        this._pendingTransferId = null;
+        this._pauseRequested = false;
+        this._transferId = null;
+        this._requestPending = null;
+        this._requestAccepted = null;
+        this._digester = null;
+        this._filesReceived = [];
+        this._lastCompletedTransferId = null;
+        this._lastCompletedFileCount = 0;
+        this._busy = false;
+        this._pauseRequested = false;
+        this._awaitingPartitionAck = false;
+        this._transferProgress = 0;
+        Events.fire('set-progress', {peerId: this._peerId, progress: 1, status: 'wait'});
+        Events.fire('notify-user', Localization.getTranslation('notifications.transfer-cancelled'));
     }
 
     async _onFileReceived(fileBlob) {
+        const transferId = this._requestAccepted.transferId;
         const acceptedHeader = this._requestAccepted.header.shift();
         this._totalBytesReceived += fileBlob.size;
-
-        this.sendJSON({type: 'file-transfer-complete'});
 
         const sameSize = fileBlob.size === acceptedHeader.size;
         const sameName = fileBlob.name === acceptedHeader.name
         if (!sameSize || !sameName) {
             this._abortTransfer();
         }
+        this._digester = null;
+        this._lastCompletedTransferId = transferId;
+        this._lastCompletedFileCount = this._receivedFileCount - this._requestAccepted.header.length;
+        this.sendJSON({type: 'file-transfer-complete'});
+        Events.fire('file-transfer-recorded', {peerId: this._peerId, name: fileBlob.name, direction: 'received'});
 
         // include for compatibility with 'Snapdrop & PairDrop for Android' app
         Events.fire('file-received', fileBlob);
@@ -751,11 +1052,22 @@ class Peer {
     }
 
     _onFileTransferCompleted() {
+        if (!this._currentFile) return;
+        Events.fire('file-transfer-recorded', {peerId: this._peerId, name: this._currentFile.name, direction: 'sent'});
+        this._currentFile = null;
         this._chunker = null;
+        this._awaitingPartitionAck = false;
         if (!this._filesQueue.length) {
             this._busy = false;
+            this._transferId = null;
+            this._transferFiles = null;
+            this._pauseRequested = false;
             Events.fire('notify-user', Localization.getTranslation("notifications.file-transfer-completed"));
             Events.fire('files-sent'); // used by 'Snapdrop & PairDrop for Android' app
+        }
+        else if (this._pauseRequested) {
+            this._transferProgress = 0;
+            this._emitTransferStatus('paused');
         }
         else {
             this._dequeueFile();
@@ -766,13 +1078,16 @@ class Peer {
         if (!message.accepted) {
             Events.fire('set-progress', {peerId: this._peerId, progress: 1, status: 'wait'});
             this._filesRequested = null;
+            this._transferFiles = null;
+            this._pendingTransferId = null;
             if (message.reason === 'ios-memory-limit') {
                 Events.fire('notify-user', Localization.getTranslation("notifications.ios-memory-limit"));
             }
             return;
         }
         Events.fire('file-transfer-accepted');
-        Events.fire('set-progress', {peerId: this._peerId, progress: 0, status: 'transfer'});
+        Events.fire('set-progress', {peerId: this._peerId, progress: 0, status: 'transfer',
+            transferId: this._pendingTransferId});
         this.sendFiles();
     }
 
@@ -888,7 +1203,7 @@ class RTCPeer extends Peer {
         }
     }
 
-    _onChannelOpened(event) {
+    async _onChannelOpened(event) {
         console.log('RTC: channel opened with', this._peerId);
         const channel = event.channel || event.target;
         channel.binaryType = 'arraybuffer';
@@ -897,7 +1212,13 @@ class RTCPeer extends Peer {
         this._channel = channel;
         Events.on('beforeunload', e => this._onBeforeUnload(e));
         Events.on('pagehide', _ => this._onPageHide());
-        Events.fire('peer-connected', {peerId: this._peerId, connectionHash: this.getConnectionHash()});
+        try {
+            const connectionHash = await this.getConnectionHash();
+            Events.fire('peer-connected', {peerId: this._peerId, connectionHash});
+        } catch (error) {
+            this._onError(error);
+            Events.fire('peer-connected', {peerId: this._peerId, connectionHash: ''});
+        }
     }
 
     _onMessage(message) {
@@ -907,7 +1228,7 @@ class RTCPeer extends Peer {
         super._onMessage(message);
     }
 
-    getConnectionHash() {
+    async getConnectionHash() {
         const localDescriptionLines = this._conn.localDescription.sdp.split("\r\n");
         const remoteDescriptionLines = this._conn.remoteDescription.sdp.split("\r\n");
         let localConnectionFingerprint, remoteConnectionFingerprint;
@@ -923,14 +1244,12 @@ class RTCPeer extends Peer {
                 break;
             }
         }
+        if (!localConnectionFingerprint || !remoteConnectionFingerprint || !crypto.subtle) return '';
         const combinedFingerprints = this._isCaller
             ? localConnectionFingerprint + remoteConnectionFingerprint
             : remoteConnectionFingerprint + localConnectionFingerprint;
-        let hash = cyrb53(combinedFingerprints).toString();
-        while (hash.length < 16) {
-            hash = "0" + hash;
-        }
-        return hash;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(combinedFingerprints));
+        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     }
 
     _onBeforeUnload(e) {
@@ -1070,6 +1389,8 @@ class PeersManager {
         this.peers = {};
         this._server = serverConnection;
         this._connectedPeerIds = new Set();
+        this._retryTransfers = new Map();
+        this._resumeTransfers = new Map();
         Events.on('room-active', e => {
             this._roomId = e.detail;
             this._server.activeRoomId = e.detail;
@@ -1079,6 +1400,9 @@ class PeersManager {
         Events.on('files-selected', e => this._onFilesSelected(e.detail));
         Events.on('respond-to-files-transfer-request', e => this._onRespondToFileTransferRequest(e.detail))
         Events.on('send-text', e => this._onSendText(e.detail));
+        Events.on('send-clipboard-to-peer', e => this._onSendClipboardToPeer(e.detail));
+        Events.on('transfer-control-to-peer', e => this._onTransferControlToPeer(e.detail));
+        Events.on('retry-transfer-to-peer', e => this._onRetryTransfer(e.detail.peerId));
         Events.on('peer-left', e => this._onPeerLeft(e.detail));
         Events.on('peer-joined', e => this._onPeerJoined(e.detail));
         Events.on('peer-connected', e => this._onPeerConnected(e.detail.peerId));
@@ -1138,6 +1462,10 @@ class PeersManager {
     _switchToWsPeer(peerId) {
         const rtcPeer = this.peers[peerId];
         if (!rtcPeer || !rtcPeer.rtcSupported) return rtcPeer;
+        this._rememberRetryFiles(peerId, this._unfinishedFiles(rtcPeer));
+        const resumeState = rtcPeer._getResumeState();
+        if (rtcPeer._resumeTimer) clearTimeout(rtcPeer._resumeTimer);
+        rtcPeer._resumeAwaiting = false;
 
         const roomTypes = rtcPeer._getRoomTypes();
         const wsPeer = new WSPeer(
@@ -1148,6 +1476,7 @@ class PeersManager {
             rtcPeer._roomIds[roomTypes[0]]
         );
         wsPeer._roomIds = {...rtcPeer._roomIds};
+        if (resumeState) wsPeer._restoreResumeState(resumeState);
         this.peers[peerId] = wsPeer;
 
         if (rtcPeer._channel) rtcPeer._channel.onclose = null;
@@ -1194,6 +1523,7 @@ class PeersManager {
             console.warn("Websocket fallback is not activated on this instance.\n" +
                 "Activate WebRTC in this browser or ask the admin of this instance to activate the websocket fallback.")
         }
+        if (this.peers[peerId]) this._restoreResumeState(peerId, this.peers[peerId]);
     }
 
     _onPeerJoined(message) {
@@ -1228,6 +1558,88 @@ class PeersManager {
 
     _onSendText(message) {
         this._roomRecipients().forEach(peer => peer.sendText(message.text));
+    }
+
+    _onSendClipboardToPeer({roomSecret, text}) {
+        const peerId = this._getPeerIdsFromRoomId(roomSecret)
+            .find(id => this._connectedPeerIds.has(id));
+        const peer = this.peers[peerId];
+        if (!peer || !peer._isPaired() || !this._connectedPeerIds.has(peerId)) {
+            Events.fire('notify-user', Localization.getTranslation('notifications.clipboard-peer-unavailable'));
+            return;
+        }
+        peer.sendText(text);
+    }
+
+    _onTransferControlToPeer({peerId, action, transferId}) {
+        const peer = this.peers[peerId];
+        if (!peer || !this._connectedPeerIds.has(peerId)
+            || !peer.requestTransferControl(action, transferId)) {
+            Events.fire('notify-user', Localization.getTranslation('notifications.transfer-control-unavailable'));
+        }
+    }
+
+    _rememberRetryFiles(peerId, files) {
+        if (!files.length) return;
+        const previous = this._retryTransfers.get(peerId);
+        if (previous) clearTimeout(previous.timer);
+        const transfer = {
+            files: [...new Set([...(previous?.files || []), ...files])],
+            timer: setTimeout(() => {
+                if (this._retryTransfers.get(peerId) !== transfer) return;
+                this._retryTransfers.delete(peerId);
+                Events.fire('transfer-retry-expired', {peerId});
+            }, 10 * 60 * 1000)
+        };
+        this._retryTransfers.set(peerId, transfer);
+    }
+
+    _rememberResumeState(peerId, state) {
+        if (!state) return;
+        const previous = this._resumeTransfers.get(peerId);
+        if (previous) clearTimeout(previous.timer);
+        const entry = {
+            state,
+            timer: setTimeout(() => {
+                if (this._resumeTransfers.get(peerId) === entry) this._resumeTransfers.delete(peerId);
+            }, 10 * 60 * 1000)
+        };
+        this._resumeTransfers.set(peerId, entry);
+    }
+
+    _restoreResumeState(peerId, peer) {
+        const entry = this._resumeTransfers.get(peerId);
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        this._resumeTransfers.delete(peerId);
+        peer._restoreResumeState(entry.state);
+    }
+
+    _unfinishedFiles(peer) {
+        return [
+            ...(peer._currentFile ? [peer._currentFile] : peer._filesRequested || []),
+            ...(peer._filesQueue || [])
+        ];
+    }
+
+    async _onRetryTransfer(peerId) {
+        const transfer = this._retryTransfers.get(peerId);
+        const peer = this.peers[peerId];
+        if (!transfer || !peer || !this._connectedPeerIds.has(peerId)) {
+            Events.fire('notify-user', Localization.getTranslation('notifications.retry-transfer-unavailable'));
+            return;
+        }
+        clearTimeout(transfer.timer);
+        this._retryTransfers.delete(peerId);
+        Events.fire('transfer-retry-started', {peerId});
+        try {
+            await peer.requestFileTransfer(transfer.files);
+        } catch (error) {
+            console.error('Could not retry interrupted file transfer:', error);
+            this._rememberRetryFiles(peerId, transfer.files);
+            Events.fire('transfer-retry-available', {peerId, count: transfer.files.length});
+            Events.fire('notify-user', Localization.getTranslation('notifications.retry-transfer-error'));
+        }
     }
 
     _roomRecipients() {
@@ -1268,6 +1680,19 @@ class PeersManager {
     _onPeerConnected(peerId) {
         this._connectedPeerIds.add(peerId);
         this._notifyPeerDisplayNameChanged(peerId);
+        const peer = this.peers[peerId];
+        if (peer?.hasResumeState()) {
+            const retry = this._retryTransfers.get(peerId);
+            if (retry) clearTimeout(retry.timer);
+            this._retryTransfers.delete(peerId);
+            Events.fire('transfer-retry-started', {peerId});
+            peer.resumeTransfer();
+            return;
+        }
+        const transfer = this._retryTransfers.get(peerId);
+        if (transfer) {
+            Events.fire('transfer-retry-available', {peerId, count: transfer.files.length});
+        }
     }
 
     _peerExists(peerId) {
@@ -1291,6 +1716,12 @@ class PeersManager {
     _onPeerDisconnected(peerId) {
         this._connectedPeerIds.delete(peerId);
         const peer = this.peers[peerId];
+        if (peer) {
+            this._rememberRetryFiles(peerId, this._unfinishedFiles(peer));
+            this._rememberResumeState(peerId, peer._getResumeState());
+            if (peer._resumeTimer) clearTimeout(peer._resumeTimer);
+            peer._resumeAwaiting = false;
+        }
         delete this.peers[peerId];
         if (!peer || !peer._conn) return;
         if (peer._channel) peer._channel.onclose = null;
@@ -1390,10 +1821,10 @@ class PeersManager {
 
 class FileChunker {
 
-    constructor(file, onChunk, onPartitionEnd) {
+    constructor(file, onChunk, onPartitionEnd, offset = 0) {
         this._chunkSize = 64000; // 64 KB
         this._maxPartitionSize = 1e6; // 1 MB
-        this._offset = 0;
+        this._offset = offset;
         this._partitionSize = 0;
         this._file = file;
         this._onChunk = onChunk;
@@ -1408,11 +1839,13 @@ class FileChunker {
     }
 
     _readChunk() {
+        if (this._cancelled) return;
         const chunk = this._file.slice(this._offset, this._offset + this._chunkSize);
         this._reader.readAsArrayBuffer(chunk);
     }
 
     _onChunkRead(chunk) {
+        if (this._cancelled) return;
         this._offset += chunk.byteLength;
         this._partitionSize += chunk.byteLength;
         this._onChunk(chunk);
@@ -1427,6 +1860,11 @@ class FileChunker {
     repeatPartition() {
         this._offset -= this._partitionSize;
         this.nextPartition();
+    }
+
+    cancel() {
+        this._cancelled = true;
+        if (this._reader.readyState === 1) this._reader.abort();
     }
 
     _isPartitionEnd() {
